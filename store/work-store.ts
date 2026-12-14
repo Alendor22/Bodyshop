@@ -23,14 +23,25 @@ export type WorkOrder = {
   created_at: string;
 };
 
-type View = "overview" | "incidents" | "jobs" | "estimates" | "cooperative";
+export type View = "overview" | "incidents" | "jobs" | "estimates" | "cooperative";
+
+// Lines suggested from damage photos, handed to the estimate pricing desk.
+export type SuggestedEstimateLine = {
+  description: string;
+  kind: "body" | "mechanical" | "paint" | "part" | "material";
+  quantity: number;
+  confidence: "medium" | "low";
+};
+export type EstimateImport = { id: number; jobId: string | null; lines: SuggestedEstimateLine[] };
 type WorkState = {
   activeView: View;
   incidents: Incident[];
   jobs: WorkOrder[];
   loading: boolean;
   jobsLocked: boolean;
+  estimateImport: EstimateImport | null;
   setActiveView: (view: View) => void;
+  importEstimateLines: (payload: Omit<EstimateImport, "id">) => void;
   loadWorkspace: () => Promise<void>;
 };
 
@@ -40,7 +51,9 @@ export const useWorkStore = create<WorkState>((set) => ({
   jobs: [],
   loading: false,
   jobsLocked: false,
+  estimateImport: null,
   setActiveView: (activeView) => set({ activeView }),
+  importEstimateLines: (payload) => set({ estimateImport: { ...payload, id: Date.now() } }),
   loadWorkspace: async () => {
     set({ loading: true });
     try {

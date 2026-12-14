@@ -12,19 +12,33 @@ To enable eBay comparison, create an eBay developer application and add EBAY_CLI
 
 The optional Hugging Face model can choose only from returned compatible source candidates. It cannot create or edit prices, labor hours, part numbers, or source links. When no candidates exist, estimates use the entered shop figures and mark lines for review.
 
+## Customer requests and damage photos
+
+- Customers submit requests at `/request` (public, no account). They must consent to sharing with the cooperative, and they can attach up to 8 damage photos. Public intake rejects submissions that fill a hidden honeypot field and allows INTAKE_LIMIT_PER_PHONE requests per INTAKE_WINDOW_MINUTES.
+- The intake response includes a one-time photo upload token, stored hashed and valid for PHOTO_UPLOAD_TOKEN_HOURS. The request page uses it to attach photos to the new work order.
+- Staff open **Estimates → Damage photos** and pick a work order (its customer photos are included automatically), add shop photos if needed, and run the review. A vision model (LLM_VISION_MODEL, or LLM_MODEL if unset) suggests repair lines and hours or quantities. It never suggests prices. Staff edit the lines and send them to the pricing desk, where the licensed pricebook sources every price.
+- Browsers resize photos to about 1800px JPEG and upload directly to the private `damage-photos` Supabase Storage bucket through short-lived signed URLs. Photos never pass through a Vercel function and its request-size limit. Customers cannot trigger the AI review.
+
+## Cooperative routing
+
+New jobs go to the partner that offers the service, covers the pickup ZIP, and has capacity left, choosing the lowest utilization, then the highest priority, then by name. If no partner matches, the job stays in the hub queue. A database trigger (migration 003) keeps each shop's open_jobs count in sync as jobs are created, reassigned, completed, or cancelled.
+
 ## Supplied shop rate card
 
 Precise Line 1 Auto Body, 57 Malvern Street, Newark, NJ 07105. Body labor $50/hour; mechanical labor $55/hour; storage $170/day; documentation $150; tax 6.625%. Configure paint labor and taxability for each fee with the shop.
 
 ## Remaining setup
 
-1. Create Supabase and run migrations 001_initial.sql and 002_estimates.sql.
+1. Create Supabase and run migrations 001 through 004 in order (004 creates the private damage-photos bucket).
 2. Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to Vercel.
 3. Configure Clerk; add the publishable key, secret key, and staff IDs to Vercel.
 4. Add INCIDENT_INGEST_SECRET in Vercel and the matching INCIDENT_INGEST_URL and INCIDENT_INGEST_SECRET as GitHub Actions secrets.
 5. Add cooperative member shops to Supabase with services, ZIP coverage, capacity, and contact details.
 6. Confirm paint rate and fee taxability. Add eBay developer credentials only if public marketplace comparisons are wanted.
+7. Optionally set LLM_VISION_MODEL (falls back to LLM_MODEL) for damage-photo review.
 
 NJ511 is a public roadway feed rather than a 911 dispatch feed and can be delayed or omit local roads. A traffic alert never creates a repair job. Customer consent is required before sharing a vehicle request through the cooperative. A partner assignment is not a tow dispatch.
 
-Photo-based damage analysis, telephone answering, appointment booking, insurance claim document exchange, and customer/insurer-facing final estimates still need their separate integrations and review workflow. Photo estimates must not represent hidden damage or a final repair cost as confirmed.
+Damage-photo review only suggests repair lines for the pricing desk; telephone answering, appointment booking, insurance claim document exchange, and customer/insurer-facing final estimates still need their separate integrations and review workflow. Photo estimates must not represent hidden damage or a final repair cost as confirmed.
+
+Use Node.js 20 or newer. `npm test` runs the routing, intake, photo-review, and pricing tests; CI also runs the type check and build.
