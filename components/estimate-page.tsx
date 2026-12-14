@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ArrowLeft, Camera, Sparkles } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { ArrowLeft, Camera, RefreshCw, Sparkles } from "lucide-react";
 import { EstimateBuilder, type OpenEstimate } from "@/components/estimate-builder";
 import { useWorkStore } from "@/store/work-store";
 
 type Loaded = {
-  estimate: { id: string; job_id: string | null; vehicle: Record<string, unknown>; lines: OpenEstimate["lines"]; storage_days?: number; status: string; source: string; created_at: string };
+  estimate: { id: string; updated_at?: string; job_id: string | null; vehicle: Record<string, unknown>; lines: OpenEstimate["lines"]; storage_days?: number; status: string; source: string; created_at: string };
   job: { customer_name: string; phone: string; vehicle_summary: string; service_type: string; request_notes: string; status: string; assigned_shop_name: string | null } | null;
   photos: string[];
   ai_notes: string;
@@ -17,18 +17,39 @@ export function EstimatePage({ estimateId }: { estimateId: string }) {
   const loadWorkspace = useWorkStore((state) => state.loadWorkspace);
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState<"signin" | "missing" | "failed" | null>(null);
+  const [reviewing, setReviewing] = useState(false);
+  const [reviewMessage, setReviewMessage] = useState("");
 
-  useEffect(() => {
-    void loadWorkspace();
-    fetch(`/api/estimates/${estimateId}`, { cache: "no-store" })
-      .then(async (response) => {
-        if (response.status === 401 || response.status === 403) return setError("signin");
-        if (response.status === 404) return setError("missing");
-        if (!response.ok) return setError("failed");
-        setData(await response.json());
-      })
-      .catch(() => setError("failed"));
-  }, [estimateId, loadWorkspace]);
+  const load = useCallback(() => fetch(`/api/estimates/${estimateId}`, { cache: "no-store" })
+    .then(async (response) => {
+      if (response.status === 401 || response.status === 403) return setError("signin");
+      if (response.status === 404) return setError("missing");
+      if (!response.ok) return setError("failed");
+      setData(await response.json());
+    })
+    .catch(() => setError("failed")), [estimateId]);
+
+  useEffect(() => { void loadWorkspace(); void load(); }, [load, loadWorkspace]);
+
+  // Run the AI damage review again on this estimate's photos and refill its lines.
+  async function runReview() {
+    if (data?.estimate.lines.length && !window.confirm("Replace this estimate's current lines with new AI suggestions?")) return;
+    setReviewing(true); setReviewMessage("Reviewing the photos…");
+    const response = await fetch(`/api/estimates/${estimateId}/review`, { method: "POST" }).catch(() => null);
+    const payload = await response?.json().catch(() => null);
+    if (response?.ok) {
+      setReviewMessage(payload.lines.length
+        ? `AI suggested ${payload.lines.length} repair line${payload.lines.length === 1 ? "" : "s"}. Check each against the photos.`
+        : payload.notes || "The AI didn't suggest any lines from these photos.");
+      await load();
+    } else {
+      setReviewMessage(payload?.error === "ai_review_not_configured"
+        ? "AI review isn't switched on yet. Add HF_TOKEN in Vercel, then redeploy."
+        : payload?.error === "no_photos_on_estimate" ? "This estimate has no photos to review."
+        : "The AI review didn't finish. Try again in a moment.");
+    }
+    setReviewing(false);
+  }
 
   const back = <a className="button-secondary" href="/"><ArrowLeft size={14} />Dashboard</a>;
   if (error) {
@@ -65,9 +86,14 @@ export function EstimatePage({ estimateId }: { estimateId: string }) {
         <div className="notice" style={{ marginTop: 12 }}><Sparkles size={12} /> {aiOff
           ? "AI damage review isn't switched on yet (no vision model configured), so no repair lines were suggested. Add the lines below from the photos."
           : ai_notes || `AI suggested ${estimate.lines.length} repair line${estimate.lines.length === 1 ? "" : "s"}. Check each against the photos.`}</div>
+        {photos.length > 0 && <div className="estimate-actions">
+          <button className="button-primary" type="button" onClick={() => void runReview()} disabled={reviewing}>
+            <RefreshCw size={14} />{reviewing ? "Reviewing photos…" : "Run AI review"}</button>
+          {reviewMessage && <p className="estimate-message" role="status">{reviewMessage}</p>}
+        </div>}
       </section>
 
-      <EstimateBuilder estimate={{ id: estimate.id, jobId: estimate.job_id, vehicle, lines: estimate.lines || [], storageDays: estimate.storage_days || 0 }} />
+      <EstimateBuilder key={estimate.updated_at || estimate.id} estimate={{ id: estimate.id, jobId: estimate.job_id, vehicle, lines: estimate.lines || [], storageDays: estimate.storage_days || 0 }} />
     </main>
   );
 }
