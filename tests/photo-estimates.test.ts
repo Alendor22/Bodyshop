@@ -13,7 +13,7 @@ function query(table: string) {
   const run = () => {
     const rows = db[table] || (db[table] = []);
     if (op?.kind === "insert") {
-      const row = { id: `est-${nextId++}`, ...op.values };
+      const row: Row = { id: `est-${nextId++}`, ...op.values };
       if (table === "estimates" && row.source === "customer_photos" && rows.some((r) => r.job_id === row.job_id && r.source === "customer_photos")) {
         return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint" } };
       }
