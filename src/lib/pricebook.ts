@@ -24,16 +24,16 @@ const candidateSchema = z.object({
   candidate_id: z.string().min(1).max(160),
   line_id: z.string().min(1).max(80),
   description: z.string().min(1).max(300),
-  part_number: z.string().max(100).nullable().optional(),
-  unit_price: z.number().min(0).max(1000000).nullable().optional(),
-  labor_hours: z.number().min(0).max(500).nullable().optional(),
+  part_number: z.string().max(100).nullable().default(null),
+  unit_price: z.number().min(0).max(1000000).nullable().default(null),
+  labor_hours: z.number().min(0).max(500).nullable().default(null),
   source: z.string().min(1).max(120),
   source_reference: z.string().min(1).max(500),
   checked_at: z.string().datetime(),
   confidence: z.enum(["high", "medium", "low"]),
   match_quality: z.enum(["exact", "likely", "weak"]),
   is_compatible: z.boolean(),
-  available: z.boolean().nullable().optional()
+  available: z.boolean().nullable().default(null)
 });
 
 const providerSchema = z.object({

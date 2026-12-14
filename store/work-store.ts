@@ -23,7 +23,7 @@ export type WorkOrder = {
   created_at: string;
 };
 
-type View = "overview" | "incidents" | "jobs" | "cooperative";
+type View = "overview" | "incidents" | "jobs" | "estimates" | "cooperative";
 type WorkState = {
   activeView: View;
   incidents: Incident[];
