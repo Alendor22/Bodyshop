@@ -1,25 +1,16 @@
 # Bodyshop
 
-React, TypeScript, and Node.js operations workspace for incident monitoring, customer intake, preliminary estimates, cooperative routing, and shop work tracking.
+React, TypeScript, and Node.js operations workspace for local incident monitoring, customer intake, preliminary estimates, cooperative routing, and shop work tracking.
 
-## Workflow
+## Estimate pricing now
 
-- GitHub Actions polls NJ511 Active Incidents every five minutes and calls a secured Node.js route.
-- Feed entries are staff leads only; they do not create a repair job or share customer details.
-- A customer request and explicit consent are required before routing work through Precise Line 1 Auto Body as the cooperative hub.
-- Zustand drives React state; Supabase stores incidents, jobs, estimates, assignments, and status history.
+The estimate screen works without a licensed estimating provider. Enter labor hours and apply the supplied shop rate card; enter part, material, and custom fee amounts from the shop estimate or a supplier quote. Storage and documentation use the supplied estimate defaults. Save preliminary drafts for staff review.
 
-## AI-assisted estimate pricing
+An optional eBay Browse API connector compares current fixed-price listings for parts and materials. It searches by part number when available and only treats a result as compatible when the listing title contains that exact part number. Other marketplace results are not automatically assigned. eBay listings are asking prices, not sold prices, OEM fitment confirmation, collision-estimating guide values, or insurance estimates. Review condition, fitment, shipping, taxes, and current availability before using a result.
 
-The estimate screen compares repair operations and parts against a configured licensed pricebook adapter. The Hugging Face model can select only a candidate ID returned by that provider. It cannot create or modify prices, labor times, part numbers, fitment, or source references. If the model is unavailable, a deterministic comparator selects only compatible exact/likely candidates. Staff can change the selection.
+To enable eBay comparison, create an eBay developer application and add EBAY_CLIENT_ID and EBAY_CLIENT_SECRET as server-only Vercel environment variables. The adapter uses the eBay application OAuth flow. You do not need to configure PRICEBOOK_COMPARE_URL or purchase a licensed estimating adapter for the manual workflow.
 
-Provider labor-guide results supply operation hours; Bodyshop applies the shop rates: $50 body, $55 mechanical, and paint configured separately. Parts/material prices come from sourced candidates. Storage ($170/day), documentation ($150), custom fees, and tax (6.625%) use the rate card. Tax is calculated once over taxable lines; storage and documentation fee taxability are configurable. Estimates remain drafts and require shop review before sharing with a customer, insurer, or partner.
-
-### Pricebook adapter
-
-This repository defines a shop-controlled adapter contract, not a live Mitchell, CCC, or Epicor integration. Configure PRICEBOOK_COMPARE_URL and PRICEBOOK_API_KEY for an adapter that accepts a POST containing vehicle and lines and returns provider plus candidate records. Each candidate includes candidate_id, line_id, description, optional part number, unit_price for parts/materials or labor_hours for operations, source, source_reference, ISO checked_at, confidence, match_quality, compatibility, and availability.
-
-Mitchell RepairCenter offers a permission-based partner API for Repair, Parts, and Paint. CCC supports collision estimating and registered third-party interchange. Epicor Catalog offers vehicle and parts lookup. Obtain the required account, API access, and license before connecting any provider.
+The optional Hugging Face model can choose only from returned compatible source candidates. It cannot create or edit prices, labor hours, part numbers, or source links. When no candidates exist, estimates use the entered shop figures and mark lines for review.
 
 ## Customer requests and damage photos
 
@@ -34,16 +25,20 @@ New jobs go to the partner that offers the service, covers the pickup ZIP, and h
 
 ## Supplied shop rate card
 
-Precise Line 1 Auto Body, 57 Malvern Street, Newark, NJ 07105. Body labor $50/hour; mechanical labor $55/hour; storage $170/day; documentation $150; tax 6.625%. Configure paint labor and fee taxability with the shop.
+Precise Line 1 Auto Body, 57 Malvern Street, Newark, NJ 07105. Body labor $50/hour; mechanical labor $55/hour; storage $170/day; documentation $150; tax 6.625%. Configure paint labor and taxability for each fee with the shop.
 
-## Setup
+## Remaining setup
 
 1. Create Supabase and run migrations 001 through 004 in order (004 creates the private damage-photos bucket).
-2. Add .env.example settings in Vercel. Keep Supabase service role, pricebook API key, and HF token server-only.
-3. Configure Clerk and allowlist staff IDs.
-4. Add the matching incident URL/secret to GitHub Actions secrets.
-5. Connect a licensed estimator/parts source using the documented adapter, then configure the PRICEBOOK settings.
-6. Optionally configure HF_TOKEN, HF_PRICE_MATCH_MODEL, and HF_BASE_URL for model candidate ranking.
-7. Add cooperative shops in Supabase with services, ZIPs, capacity, and contact details.
+2. Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to Vercel.
+3. Configure Clerk; add the publishable key, secret key, and staff IDs to Vercel.
+4. Add INCIDENT_INGEST_SECRET in Vercel and the matching INCIDENT_INGEST_URL and INCIDENT_INGEST_SECRET as GitHub Actions secrets.
+5. Add cooperative member shops to Supabase with services, ZIP coverage, capacity, and contact details.
+6. Confirm paint rate and fee taxability. Add eBay developer credentials only if public marketplace comparisons are wanted.
+7. Optionally set LLM_VISION_MODEL (falls back to LLM_MODEL) for damage-photo review.
 
-NJ511 is a roadway feed rather than a 911 dispatch feed and may be delayed or omit local roads. A partner assignment is not a tow dispatch. Photo-based damage requires estimator inspection; this workflow prices supplied repair lines and does not establish hidden damage or final repair cost. Use Node.js 20 or newer. `npm test` runs the routing, intake, and pricing tests; CI also runs the type check and build.
+NJ511 is a public roadway feed rather than a 911 dispatch feed and can be delayed or omit local roads. A traffic alert never creates a repair job. Customer consent is required before sharing a vehicle request through the cooperative. A partner assignment is not a tow dispatch.
+
+Damage-photo review only suggests repair lines for the pricing desk; telephone answering, appointment booking, insurance claim document exchange, and customer/insurer-facing final estimates still need their separate integrations and review workflow. Photo estimates must not represent hidden damage or a final repair cost as confirmed.
+
+Use Node.js 20 or newer. `npm test` runs the routing, intake, photo-review, and pricing tests; CI also runs the type check and build.

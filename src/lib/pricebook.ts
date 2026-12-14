@@ -8,54 +8,162 @@ export type PriceLookupLine = {
   quantity: number;
   part_number?: string;
 };
-
 export type PriceLookupRequest = {
-  vehicle: {
-    vin?: string;
-    year?: number;
-    make?: string;
-    model?: string;
-    trim?: string;
-  };
+  vehicle: { vin?: string; year?: number; make?: string; model?: string; trim?: string };
   lines: PriceLookupLine[];
 };
 
 const candidateSchema = z.object({
-  candidate_id: z.string().min(1).max(160),
+  candidate_id: z.string().min(1).max(300),
   line_id: z.string().min(1).max(80),
   description: z.string().min(1).max(300),
   part_number: z.string().max(100).nullable().default(null),
   unit_price: z.number().min(0).max(1000000).nullable().default(null),
   labor_hours: z.number().min(0).max(500).nullable().default(null),
   source: z.string().min(1).max(120),
-  source_reference: z.string().min(1).max(500),
+  source_reference: z.string().min(1).max(1000),
   checked_at: z.string().datetime(),
   confidence: z.enum(["high", "medium", "low"]),
   match_quality: z.enum(["exact", "likely", "weak"]),
   is_compatible: z.boolean(),
   available: z.boolean().nullable().default(null)
 });
-
 const providerSchema = z.object({
   provider: z.string().min(1).max(120),
   candidates: z.array(candidateSchema).max(1000)
 });
+type EbayItem = {
+  itemId?: string;
+  title?: string;
+  itemWebUrl?: string;
+  price?: { value?: string; currency?: string };
+  shippingOptions?: Array<{ shippingCost?: { value?: string; currency?: string } }>;
+  condition?: string;
+  estimatedAvailabilityStatus?: string;
+};
+
+let tokenCache: { value: string; expiresAt: number } | null = null;
+
+export function isPriceLookupConfigured() {
+  return Boolean((process.env.PRICEBOOK_COMPARE_URL && process.env.PRICEBOOK_API_KEY) ||
+    (process.env.EBAY_CLIENT_ID && process.env.EBAY_CLIENT_SECRET));
+}
+
+async function getEbayToken() {
+  if (tokenCache && tokenCache.expiresAt > Date.now() + 30000) return tokenCache.value;
+  const clientId = process.env.EBAY_CLIENT_ID;
+  const clientSecret = process.env.EBAY_CLIENT_SECRET;
+  if (!clientId || !clientSecret) throw new Error("public_price_source_not_configured");
+  const sandbox = process.env.EBAY_ENVIRONMENT === "sandbox";
+  const apiRoot = sandbox ? "https://api.sandbox.ebay.com" : "https://api.ebay.com";
+  const credentials = Buffer.from(clientId + ":" + clientSecret).toString("base64");
+  const response = await fetch(apiRoot + "/identity/v1/oauth2/token", {
+    method: "POST",
+    headers: {
+      Authorization: "Basic " + credentials,
+      "Content-Type": "application/x-www-form-urlencoded"
+    },
+    body: new URLSearchParams({
+      grant_type: "client_credentials",
+      scope: "https://api.ebay.com/oauth/api_scope"
+    }),
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok) throw new Error("public_price_source_auth_failed");
+  const payload = await response.json() as { access_token?: string; expires_in?: number };
+  if (!payload.access_token) throw new Error("public_price_source_auth_failed");
+  tokenCache = {
+    value: payload.access_token,
+    expiresAt: Date.now() + Math.max(60, (payload.expires_in || 7200) - 60) * 1000
+  };
+  return tokenCache.value;
+}
+
+function normalizedPart(value: string) {
+  return value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+async function searchEbayLine(input: PriceLookupRequest, line: PriceLookupLine, token: string, apiRoot: string) {
+  if (line.kind !== "part" && line.kind !== "material") return [] as PriceCandidate[];
+  const vehicle = [input.vehicle.year, input.vehicle.make, input.vehicle.model, input.vehicle.trim].filter(Boolean).join(" ");
+  const query = line.part_number || [vehicle, line.description].filter(Boolean).join(" ");
+  if (!query.trim()) return [] as PriceCandidate[];
+
+  const url = new URL(apiRoot + "/buy/browse/v1/item_summary/search");
+  url.searchParams.set("q", query.slice(0, 100));
+  url.searchParams.set("limit", "10");
+  url.searchParams.set("sort", "price");
+  url.searchParams.set("filter", "buyingOptions:{FIXED_PRICE},priceCurrency:USD");
+
+  const response = await fetch(url, {
+    headers: {
+      Authorization: "Bearer " + token,
+      "X-EBAY-C-MARKETPLACE-ID": "EBAY_US",
+      "X-EBAY-C-ENDUSERCTX": "contextualLocation=country%3DUS%2Czip%3D" + encodeURIComponent(process.env.EBAY_SHIPPING_ZIP || "07105")
+    },
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!response.ok) throw new Error("public_price_source_lookup_failed");
+  const payload = await response.json() as { itemSummaries?: EbayItem[] };
+  const checkedAt = new Date().toISOString();
+  const partNeedle = line.part_number ? normalizedPart(line.part_number) : "";
+  return (payload.itemSummaries || []).flatMap((item) => {
+    const price = Number(item.price?.value);
+    if (!Number.isFinite(price) || price < 0 || !item.itemId || !item.title) return [];
+    const matchingPart = Boolean(partNeedle) && normalizedPart(item.title).includes(partNeedle);
+    const shippingValue = Number(item.shippingOptions?.[0]?.shippingCost?.value || 0);
+    const totalPrice = Number.isFinite(shippingValue) ? price + shippingValue : price;
+    const title = item.title + (item.shippingOptions?.[0]?.shippingCost ? " (shipping included in comparison)" : " (shipping may be additional)");
+    return [{
+      candidate_id: "ebay:" + item.itemId,
+      line_id: line.line_id,
+      description: title,
+      part_number: line.part_number || null,
+      unit_price: Math.round(totalPrice * 100) / 100,
+      labor_hours: null,
+      source: "eBay Browse API",
+      source_reference: item.itemWebUrl || ("https://www.ebay.com/itm/" + item.itemId),
+      checked_at: checkedAt,
+      confidence: matchingPart ? "medium" as const : "low" as const,
+      match_quality: matchingPart ? "exact" as const : "weak" as const,
+      is_compatible: matchingPart,
+      available: item.estimatedAvailabilityStatus !== "OUT_OF_STOCK"
+    }];
+  });
+}
+
+async function searchEbay(input: PriceLookupRequest) {
+  const token = await getEbayToken();
+  const sandbox = process.env.EBAY_ENVIRONMENT === "sandbox";
+  const apiRoot = sandbox ? "https://api.sandbox.ebay.com" : "https://api.ebay.com";
+  const lines = input.lines.filter((line) => line.kind === "part" || line.kind === "material");
+  const groups: PriceCandidate[][] = [];
+  for (let index = 0; index < lines.length; index += 4) {
+    const batch = await Promise.all(lines.slice(index, index + 4).map((line) => searchEbayLine(input, line, token, apiRoot)));
+    groups.push(...batch);
+  }
+  return {
+    provider: "eBay Browse API · active listing comparison",
+    candidates: groups.flat()
+  };
+}
 
 export async function comparePricebook(input: PriceLookupRequest) {
   const endpoint = process.env.PRICEBOOK_COMPARE_URL;
   const apiKey = process.env.PRICEBOOK_API_KEY;
-  if (!endpoint || !apiKey) throw new Error("pricebook_not_configured");
-
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: "Bearer " + apiKey },
-    body: JSON.stringify(input),
-    signal: AbortSignal.timeout(15000)
-  });
-  if (!response.ok) throw new Error("pricebook_lookup_failed");
-  const parsed = providerSchema.safeParse(await response.json());
-  if (!parsed.success) throw new Error("pricebook_response_invalid");
-  return { provider: parsed.data.provider, candidates: parsed.data.candidates as PriceCandidate[] };
+  if (endpoint && apiKey) {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + apiKey },
+      body: JSON.stringify(input),
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw new Error("pricebook_lookup_failed");
+    const parsed = providerSchema.safeParse(await response.json());
+    if (!parsed.success) throw new Error("pricebook_response_invalid");
+    return { provider: parsed.data.provider, candidates: parsed.data.candidates as PriceCandidate[] };
+  }
+  return searchEbay(input);
 }
 
 function deterministicCandidate(candidates: PriceCandidate[]) {
@@ -109,10 +217,7 @@ export async function selectPriceCandidates(
             model,
             temperature: 0,
             messages: [
-              {
-                role: "system",
-                content: "Choose the best compatible estimate catalog candidate for each repair line. Return JSON only in the form { selections: [{ line_id, candidate_id }] }. Select only candidate IDs supplied in the input. Never create, edit, calculate, or infer a price, labor time, part number, compatibility, or source. Prefer exact fitment and high confidence. If there is no suitable match, omit that line."
-              },
+              { role: "system", content: "Choose the best compatible estimate catalog candidate for each repair line. Return JSON only in the form { selections: [{ line_id, candidate_id }] }. Select only candidate IDs supplied in the input. Never create or edit a price, labor time, part number, fitment, or source. If there is no suitable match, omit that line." },
               { role: "user", content: JSON.stringify({ requested_lines: lines, candidates: choices }) }
             ]
           }),
@@ -126,8 +231,7 @@ export async function selectPriceCandidates(
           };
           const selected: Record<string, string> = {};
           for (const item of decoded.selections || []) {
-            const valid = (choicesByLine.get(String(item.line_id)) || [])
-              .some((candidate) => candidate.candidate_id === item.candidate_id);
+            const valid = (choicesByLine.get(String(item.line_id)) || []).some((candidate) => candidate.candidate_id === item.candidate_id);
             if (valid && item.line_id && item.candidate_id) selected[item.line_id] = item.candidate_id;
           }
           for (const line of lines) {

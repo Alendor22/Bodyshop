@@ -73,7 +73,7 @@ h1 { margin: 6px 0 0; font-size: clamp(25px,3vw,33px); letter-spacing: -.035em; 
 .estimate-form-grid input,.estimate-form-grid select,.estimate-line-editor input,.estimate-line-editor select,.estimate-actions input,.candidate-picker select { width:100%; min-width:0; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--text); padding:10px 11px; font:inherit; }
 .wide-field { grid-column:span 2; }
 .estimate-lines { display:grid; gap:10px; }
-.estimate-line-editor { display:grid; grid-template-columns:130px minmax(160px,1fr) 145px 105px 120px 36px; align-items:center; gap:8px; }
+.estimate-line-editor { display:grid; grid-template-columns:120px minmax(150px,1fr) 125px 90px 115px 150px 36px; align-items:center; gap:8px; }
 .estimate-line-editor input,.estimate-line-editor select { height:40px; }
 .estimate-actions { display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px; margin-top:18px; }
 .estimate-actions label { width:120px; }
