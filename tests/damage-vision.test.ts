@@ -12,7 +12,7 @@ function modelReplies(content: string) {
 
 describe("damage photo review", () => {
   it("returns no lines and says so when no model is configured", async () => {
-    vi.stubEnv("LLM_BASE_URL", ""); vi.stubEnv("LLM_API_KEY", ""); vi.stubEnv("LLM_MODEL", "");
+    for (const key of ["LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL", "LLM_VISION_MODEL", "HF_TOKEN", "HF_VISION_MODEL"]) vi.stubEnv(key, "");
     const result = await suggestLinesFromPhotos(["https://photo"], "");
     expect(result).toMatchObject({ lines: [], model: "none" });
   });

@@ -1,3 +1,4 @@
+import { aiEndpoint } from "@/src/lib/ai-config";
 import type { FeedIncident } from "@/src/lib/incident-feed";
 
 export type TriageResult = {
@@ -17,10 +18,9 @@ function fallback(incident: FeedIncident): TriageResult {
 }
 
 export async function summarizeIncident(incident: FeedIncident): Promise<TriageResult> {
-  const baseUrl = process.env.LLM_BASE_URL?.replace(/\/$/, "");
-  const apiKey = process.env.LLM_API_KEY;
-  const model = process.env.LLM_MODEL;
-  if (!baseUrl || !apiKey || !model) return fallback(incident);
+  const endpoint = aiEndpoint("triage");
+  if (!endpoint) return fallback(incident);
+  const { baseUrl, apiKey, model } = endpoint;
 
   try {
     const response = await fetch(baseUrl + "/chat/completions", {

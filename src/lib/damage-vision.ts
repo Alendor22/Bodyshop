@@ -1,3 +1,4 @@
+import { aiEndpoint } from "@/src/lib/ai-config";
 import type { EstimateKind } from "@/src/lib/estimate-pricing";
 
 export const PHOTO_BUCKET = "damage-photos";
@@ -45,12 +46,12 @@ const SYSTEM_PROMPT = [
 ].join(" ");
 
 export async function suggestLinesFromPhotos(imageUrls: string[], context: string): Promise<VisionResult> {
-  const baseUrl = process.env.LLM_BASE_URL?.replace(/\/$/, "");
-  const apiKey = process.env.LLM_API_KEY;
-  const model = process.env.LLM_VISION_MODEL || process.env.LLM_MODEL;
-  if (!baseUrl || !apiKey || !model) {
+  // Hugging Face (the app's AI provider) by default; LLM_* overrides. See src/lib/ai-config.ts.
+  const endpoint = aiEndpoint("vision");
+  if (!endpoint) {
     return { lines: [], notes: "AI photo review is not configured. Add lines manually.", model: "none" };
   }
+  const { baseUrl, apiKey, model } = endpoint;
   try {
     const response = await fetch(baseUrl + "/chat/completions", {
       method: "POST",

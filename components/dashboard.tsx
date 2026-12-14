@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { EstimateBuilder } from "@/components/estimate-builder";
 import { PhotoReview } from "@/components/photo-review";
 import { Activity, AlertTriangle, BriefcaseBusiness, Building2, Calculator, Camera, Clock3, ExternalLink, FileText, ClipboardList, MapPinned, RefreshCw, ShieldCheck } from "lucide-react";
+import { Show, UserButton } from "@clerk/nextjs";
 import { useWorkStore } from "@/store/work-store";
 
 const navigation = [
@@ -39,7 +40,7 @@ function EstimateAction({ jobId, estimateId, photoCount }: { jobId: string; esti
     <Camera size={13} />{busy ? "Creating…" : failed ? "Retry estimate" : `Create estimate (${photoCount} photos)`}</button>;
 }
 
-export function Dashboard() {
+export function Dashboard({ clerkEnabled = false }: { clerkEnabled?: boolean }) {
   const activeView = useWorkStore((state) => state.activeView);
   const setActiveView = useWorkStore((state) => state.setActiveView);
   const incidents = useWorkStore((state) => state.incidents);
@@ -72,7 +73,11 @@ export function Dashboard() {
           <div className="top-actions">
             <button className="button-secondary" onClick={() => void loadWorkspace()}><RefreshCw size={14} />Refresh</button>
             <a className="button-secondary" href="/request" target="_blank" rel="noreferrer"><ExternalLink size={14} />Customer request page</a>
-            <a className="button-primary" href="/api/health">System status</a>
+            <a className="button-secondary" href="/api/health">System status</a>
+            {clerkEnabled && <>
+              <Show when="signed-out"><a className="button-primary" href="/sign-in?redirect_url=/">Staff sign in</a></Show>
+              <Show when="signed-in"><UserButton /></Show>
+            </>}
           </div>
         </header>
         <div className="notice">NJ511 events enter the staff queue. A driver request and authorization create a job; the system then matches it to a partner by service, ZIP coverage, and capacity.</div>

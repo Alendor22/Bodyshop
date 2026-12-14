@@ -1,3 +1,4 @@
+import { aiEndpoint } from "@/src/lib/ai-config";
 import { z } from "zod";
 import type { EstimateKind, PriceCandidate } from "@/src/lib/estimate-pricing";
 
@@ -190,10 +191,11 @@ export async function selectPriceCandidates(
     ));
   }
 
-  const token = process.env.HF_TOKEN;
-  const model = process.env.HF_PRICE_MATCH_MODEL;
-  const baseUrl = (process.env.HF_BASE_URL || "https://router.huggingface.co/v1").replace(/\/$/, "");
-  if (token && model) {
+  const endpoint = aiEndpoint("price_match");
+  const token = endpoint?.apiKey;
+  const model = endpoint?.model;
+  const baseUrl = endpoint?.baseUrl;
+  if (endpoint && token && model) {
     try {
       const choices = Array.from(choicesByLine.entries()).flatMap(([lineId, matches]) =>
         matches.map((match) => ({
