@@ -1,0 +1,27 @@
+name: Monitor NJ511 incidents
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  poll-feed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ingest current public incident feed
+        env:
+          INCIDENT_INGEST_URL: ${{ secrets.INCIDENT_INGEST_URL }}
+          INCIDENT_INGEST_SECRET: ${{ secrets.INCIDENT_INGEST_SECRET }}
+        run: |
+          test -n "$INCIDENT_INGEST_URL"
+          test -n "$INCIDENT_INGEST_SECRET"
+          curl --fail --silent --show-error --max-time 30 \
+            -X POST "$INCIDENT_INGEST_URL" \
+            -H "Authorization: Bearer $INCIDENT_INGEST_SECRET" \
+            -H "Content-Type: application/json" \
+            -d '{}'
