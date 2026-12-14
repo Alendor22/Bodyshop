@@ -4,7 +4,7 @@ import { Calculator, Plus, Save, Search, Trash2 } from "lucide-react";
 import { useWorkStore } from "@/store/work-store";
 
 type Kind = "body" | "mechanical" | "paint" | "part" | "material" | "fee";
-type Draft = { line_id:string; description:string; kind:Kind; quantity:number; part_number:string; shop_unit_price?:number; taxable:boolean };
+type Draft = { line_id:string; description:string; kind:Kind; quantity:number; part_number:string; shop_unit_price?:number; shop_price_reference:string; taxable:boolean };
 type Candidate = { candidate_id:string; description:string; part_number:string|null; unit_price:number|null; labor_hours:number|null; source:string; source_reference:string; checked_at:string; confidence:"high"|"medium"|"low"; match_quality:"exact"|"likely"|"weak"; is_compatible:boolean; available:boolean|null };
 type Priced = { line_id:string; description:string; kind:Kind; units:number; unit_price:number; taxable:boolean; price_source:string; source_reference?:string|null; source_checked_at?:string|null; confidence:"high"|"medium"|"low"; selected_candidate_id?:string|null; candidates?:Candidate[]; selection_method?:"hf_model"|"deterministic"|"shop_rate_card"|"manual" };
 type Total = { subtotal:number; taxable_subtotal:number; storage:number; documentation:number; tax:number; total:number; needs_review:boolean; lines:Priced[] };
@@ -14,7 +14,7 @@ export function EstimateBuilder() {
   const [vehicle,setVehicle] = useState({year:"",make:"",model:"",trim:"",vin:""});
   const [jobId,setJobId] = useState("");
   const [storageDays,setStorageDays] = useState(0);
-  const [drafts,setDrafts] = useState<Draft[]>([{line_id:"line-1",description:"",kind:"part",quantity:1,part_number:"",taxable:true}]);
+  const [drafts,setDrafts] = useState<Draft[]>([{line_id:"line-1",description:"",kind:"part",quantity:1,part_number:"",shop_price_reference:"",taxable:true}]);
   const [priced,setPriced] = useState<Priced[]>([]);
   const [model,setModel] = useState("");
   const [total,setTotal] = useState<Total|null>(null);
@@ -39,15 +39,15 @@ export function EstimateBuilder() {
     try {
       const payload=await requestJson("/api/estimates/lookup",{
         vehicle:{year:vehicle.year?Number(vehicle.year):undefined,make:vehicle.make||undefined,model:vehicle.model||undefined,trim:vehicle.trim||undefined,vin:vehicle.vin||undefined},
-        lines:entries.map((line)=>({...line,part_number:line.part_number||undefined,shop_unit_price:line.kind==="fee"?line.shop_unit_price:undefined}))
+        lines:entries.map((line)=>({...line,part_number:line.part_number||undefined,shop_unit_price:["body","mechanical","paint"].includes(line.kind)?undefined:line.shop_unit_price,shop_price_reference:line.shop_price_reference||undefined}))
       });
       setPriced(payload.lines||[]); setModel(payload.selection_model||"");
-      setMessage("Pricebook matches loaded. Review the source and selected candidate.");
+      setMessage(payload.provider==="eBay Browse API · active listing comparison"?"eBay active listing comparisons loaded; verify fitment and shipping.":"Manual shop estimate ready. Enter amounts from your estimate or supplier quote.");
     } catch(error) { setMessage(error instanceof Error?error.message:"Price lookup failed."); }
     finally { setBusy(false); }
   }
   async function calculate() {
-    if (!priced.length) { setMessage("Compare prices before calculating."); return; }
+    if (!priced.length) { setMessage("Look up / prepare estimate before calculating."); return; }
     setBusy(true);
     try {
       const payload=await requestJson("/api/estimates/preview",{lines:priced,storage_days:storageDays});
@@ -82,7 +82,7 @@ export function EstimateBuilder() {
   }
 
   return <section className="panel estimate-panel">
-    <div className="panel-header"><div><h2 className="panel-title">Estimate pricing desk</h2><p className="panel-subtitle">Look up sourced labor operations and parts, compare candidates, then apply the shop rate card.</p></div><span className="pill">Draft · review required</span></div>
+    <div className="panel-header"><div><h2 className="panel-title">Estimate pricing desk</h2><p className="panel-subtitle">Use the supplied shop estimate now; optionally compare parts with current eBay listings.</p></div><span className="pill">Draft · review required</span></div>
     <div className="estimate-form-grid">
       <label>Year<input value={vehicle.year} onChange={(e)=>setVehicle({...vehicle,year:e.target.value})} placeholder="2021"/></label>
       <label>Make<input value={vehicle.make} onChange={(e)=>setVehicle({...vehicle,make:e.target.value})} placeholder="Hyundai"/></label>
@@ -96,10 +96,10 @@ export function EstimateBuilder() {
       <input aria-label="Description" value={line.description} onChange={(e)=>edit(line.line_id,{description:e.target.value})} placeholder="Operation, part, material or fee"/>
       <input aria-label="Part number" value={line.part_number} onChange={(e)=>edit(line.line_id,{part_number:e.target.value})} placeholder="Part #"/>
       <input aria-label="Hours or quantity" type="number" min="0" step="0.1" value={line.quantity} onChange={(e)=>edit(line.line_id,{quantity:Number(e.target.value)})}/>
-      {line.kind==="fee"&&<input aria-label="Fee amount" type="number" min="0" step="0.01" value={line.shop_unit_price||""} onChange={(e)=>edit(line.line_id,{shop_unit_price:Number(e.target.value)})} placeholder="Fee $"/>}
+      {!["body","mechanical","paint"].includes(line.kind)&&<><input aria-label="Shop estimate amount" type="number" min="0" step="0.01" value={line.shop_unit_price||""} onChange={(e)=>edit(line.line_id,{shop_unit_price:Number(e.target.value)})} placeholder="Shop/quote $"/><input aria-label="Estimate or quote reference" value={line.shop_price_reference} onChange={(e)=>edit(line.line_id,{shop_price_reference:e.target.value})} placeholder="Quote/page/source"/></>}
       <button className="icon-button" aria-label="Remove line" onClick={()=>{setDrafts((items)=>items.filter((item)=>item.line_id!==line.line_id));setPriced((items)=>items.filter((item)=>item.line_id!==line.line_id));setTotal(null);}}><Trash2 size={15}/></button>
-    </div>)}<button className="button-secondary" onClick={()=>setDrafts((items)=>[...items,{line_id:"line-"+Date.now(),description:"",kind:"part",quantity:1,part_number:"",taxable:true}])}><Plus size={14}/>Add line</button></div>
-    {priced.length>0&&<div className="comparison-list"><div className="comparison-heading"><strong>Price comparisons</strong><span>Match selection: {model||"source comparator"}</span></div>
+    </div>)}<button className="button-secondary" onClick={()=>setDrafts((items)=>[...items,{line_id:"line-"+Date.now(),description:"",kind:"part",quantity:1,part_number:"",shop_price_reference:"",taxable:true}])}><Plus size={14}/>Add line</button></div>
+    {priced.length>0&&<div className="comparison-list"><div className="comparison-heading"><strong>Price comparisons</strong><span>Pricing source: {model||"manual shop estimate"}</span></div>
       {priced.map((line)=><article className="comparison-card" key={line.line_id}><div className="comparison-line-title"><strong>{line.description}</strong><span className="pill">{line.confidence} confidence</span></div>
         <div className="comparison-detail">{line.price_source} · {line.source_reference||"No source"} · {line.source_checked_at?new Date(line.source_checked_at).toLocaleDateString():"No date"}</div>
         {!!line.candidates?.length&&<label className="candidate-picker">Select candidate<select value={line.selected_candidate_id||""} onChange={(e)=>choose(line.line_id,e.target.value)}><option value="">Choose match</option>{line.candidates.filter((c)=>c.is_compatible).map((c)=><option key={c.candidate_id} value={c.candidate_id}>{c.description} · {c.unit_price!==null?"$"+c.unit_price.toFixed(2):(c.labor_hours||0)+" hrs"} · {c.source} · {c.match_quality}</option>)}</select></label>}
@@ -111,6 +111,6 @@ export function EstimateBuilder() {
       <button className="button-secondary" disabled={busy||!total} onClick={()=>void save()}><Save size={14}/>Save draft</button></div>
     {total&&<div className="estimate-total-card"><div><span>Subtotal incl. fees</span><strong>{"$"+total.subtotal.toFixed(2)}</strong></div><div><span>Taxable subtotal</span><strong>{"$"+total.taxable_subtotal.toFixed(2)}</strong></div><div><span>Tax</span><strong>{"$"+total.tax.toFixed(2)}</strong></div><div className="estimate-grand-total"><span>Preliminary total</span><strong>{"$"+total.total.toFixed(2)}</strong></div>{total.needs_review&&<p>At least one line needs a sourced match or estimator review.</p>}</div>}
     {message&&<p className="estimate-message" role="status">{message}</p>}
-    <p className="footer-note">A Hugging Face model may rank provider candidates; it cannot invent prices, labor times, or source references. A licensed pricebook connection and shop approval are required.</p>
+    <p className="footer-note">Labor uses the supplied rate card. Enter part, material, and fee amounts from an estimate or supplier quote. eBay results are active listings only and require fitment and price review.</p>
   </section>;
 }
