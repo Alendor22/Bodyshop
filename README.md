@@ -30,7 +30,7 @@ Precise Line 1 Auto Body, 57 Malvern Street, Newark, NJ 07105. Body labor $50/ho
 
 ## Remaining setup
 
-1. Create Supabase and run migrations 001 through 005 in order (004 creates the private damage-photos bucket; 005 links estimates to their photos).
+1. Create Supabase and run migrations 001 through 006 in order (004 creates the private damage-photos bucket; 005 links estimates to their photos; 006 allows one automatic estimate per work order).
 2. Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to Vercel.
 3. Configure Clerk; add the publishable key, secret key, and staff IDs to Vercel.
 4. Add INCIDENT_INGEST_SECRET in Vercel and the matching INCIDENT_INGEST_URL and INCIDENT_INGEST_SECRET as GitHub Actions secrets.

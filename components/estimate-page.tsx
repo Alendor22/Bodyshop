@@ -6,7 +6,7 @@ import { EstimateBuilder, type OpenEstimate } from "@/components/estimate-builde
 import { useWorkStore } from "@/store/work-store";
 
 type Loaded = {
-  estimate: { id: string; job_id: string | null; vehicle: Record<string, unknown>; lines: OpenEstimate["lines"]; status: string; source: string; created_at: string };
+  estimate: { id: string; job_id: string | null; vehicle: Record<string, unknown>; lines: OpenEstimate["lines"]; storage_days?: number; status: string; source: string; created_at: string };
   job: { customer_name: string; phone: string; vehicle_summary: string; service_type: string; request_notes: string; status: string; assigned_shop_name: string | null } | null;
   photos: string[];
   ai_notes: string;
@@ -67,7 +67,7 @@ export function EstimatePage({ estimateId }: { estimateId: string }) {
           : ai_notes || `AI suggested ${estimate.lines.length} repair line${estimate.lines.length === 1 ? "" : "s"}. Check each against the photos.`}</div>
       </section>
 
-      <EstimateBuilder estimate={{ id: estimate.id, jobId: estimate.job_id, vehicle, lines: estimate.lines || [] }} />
+      <EstimateBuilder estimate={{ id: estimate.id, jobId: estimate.job_id, vehicle, lines: estimate.lines || [], storageDays: estimate.storage_days || 0 }} />
     </main>
   );
 }

@@ -30,7 +30,15 @@ export async function signPhotoUrls(supabase: SupabaseClient, paths: string[], s
  */
 export async function createPhotoEstimate(
   supabase: SupabaseClient,
-  input: { reviewId?: string; jobId: string | null; photoPaths: string[]; createdBy: string }
+  input: {
+    reviewId?: string;
+    jobId: string | null;
+    photoPaths: string[];
+    createdBy: string;
+    /** Fill in an estimate row that was already claimed, instead of inserting a new one. */
+    estimateId?: string;
+    source?: "photos" | "customer_photos";
+  }
 ): Promise<PhotoEstimateResult> {
   const paths = (await presentPhotoPaths(supabase, input.photoPaths)).slice(0, 12);
   if (!paths.length) throw new Error("no_photos_uploaded");
@@ -64,7 +72,7 @@ export async function createPhotoEstimate(
     : await supabase.from("photo_reviews").insert(reviewRow).select("id").single();
   if (review.error || !review.data) throw new Error("photo_review_save_failed");
 
-  const { data: estimate, error } = await supabase.from("estimates").insert({
+  const estimateRow = {
     job_id: input.jobId,
     vehicle: vehicleSummary ? { summary: vehicleSummary } : {},
     lines: vision.lines.map((line, index) => ({ line_id: `photo-${index + 1}`, ...line })),
@@ -73,8 +81,12 @@ export async function createPhotoEstimate(
     status: "draft",
     created_by: input.createdBy,
     photo_review_id: review.data.id,
-    source: "photos"
-  }).select("id").single();
+    source: input.source || "photos",
+    updated_at: now
+  };
+  const { data: estimate, error } = input.estimateId
+    ? await supabase.from("estimates").update(estimateRow).eq("id", input.estimateId).select("id").single()
+    : await supabase.from("estimates").insert(estimateRow).select("id").single();
   if (error || !estimate) throw new Error("estimate_create_failed");
 
   return { estimate_id: estimate.id, review_id: review.data.id, photos, lines: vision.lines, notes: vision.notes, model: vision.model };

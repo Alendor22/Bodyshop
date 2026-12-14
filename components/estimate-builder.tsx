@@ -14,19 +14,33 @@ export type OpenEstimate = {
   id: string;
   jobId: string | null;
   vehicle?: Partial<Record<"year"|"make"|"model"|"trim"|"vin", string>>;
-  lines: Array<{ line_id?: string; description: string; kind: Kind; quantity?: number; units?: number; part_number?: string }>;
+  storageDays?: number;
+  // Lines straight from photo review are unpriced; lines saved from this desk carry their pricing.
+  lines: Array<Partial<Priced> & { line_id?: string; description: string; kind: Kind; quantity?: number; units?: number; part_number?: string; amount?: number }>;
 };
+
+const LABOR: Kind[] = ["body","mechanical","paint"];
+const isPriced = (line: OpenEstimate["lines"][number]) => Boolean(line.price_source) && typeof line.unit_price === "number" && typeof line.units === "number";
 
 export function EstimateBuilder({ estimate }: { estimate?: OpenEstimate } = {}) {
   const jobs = useWorkStore((state) => state.jobs);
   const [vehicle,setVehicle] = useState({year:"",make:"",model:"",trim:"",vin:"",...(estimate?.vehicle||{})});
   const [jobId,setJobId] = useState(estimate?.jobId||"");
-  const [storageDays,setStorageDays] = useState(0);
+  const [storageDays,setStorageDays] = useState(estimate?.storageDays||0);
   const [drafts,setDrafts] = useState<Draft[]>(estimate?.lines.length
     ? estimate.lines.map((line,index)=>({line_id:line.line_id||`line-${index+1}`,description:line.description,kind:line.kind,
-        quantity:line.quantity??line.units??1,part_number:line.part_number||"",shop_price_reference:"",taxable:true}))
+        quantity:line.quantity??line.units??1,part_number:line.part_number||"",
+        // Keep a saved shop amount and its reference so a re-lookup doesn't zero them out.
+        shop_unit_price:isPriced(line)&&!LABOR.includes(line.kind)?line.unit_price:undefined,
+        shop_price_reference:isPriced(line)?(line.source_reference||""):"",taxable:line.taxable??true}))
     : [{line_id:"line-1",description:"",kind:"part",quantity:1,part_number:"",shop_price_reference:"",taxable:true}]);
-  const [priced,setPriced] = useState<Priced[]>([]);
+  // A previously saved estimate opens with its pricing, so Calculate and Save work without a new lookup.
+  const [priced,setPriced] = useState<Priced[]>(()=>{
+    const saved = estimate?.lines.filter(isPriced) || [];
+    if (!saved.length || saved.length !== estimate?.lines.length) return [];
+    return saved.map((line,index)=>{ const { amount: _amount, quantity: _quantity, part_number: _part, ...rest } = line;
+      return { ...rest, line_id: line.line_id||`line-${index+1}` } as Priced; });
+  });
   const [model,setModel] = useState("");
   const [total,setTotal] = useState<Total|null>(null);
   const [message,setMessage] = useState("");
@@ -99,7 +113,7 @@ export function EstimateBuilder({ estimate }: { estimate?: OpenEstimate } = {}) 
     setBusy(true);
     try {
       if (estimate) {
-        await requestJson(`/api/estimates/${estimate.id}`,{vehicle,lines:priced,storage_days:storageDays,selection_model:model||undefined},"PUT");
+        await requestJson(`/api/estimates/${estimate.id}`,{job_id:jobId||null,vehicle,lines:priced,storage_days:storageDays,selection_model:model||undefined},"PUT");
         setMessage("Estimate saved.");
       } else {
         await requestJson("/api/estimates",{job_id:jobId||null,vehicle,lines:priced,storage_days:storageDays,selection_model:model});

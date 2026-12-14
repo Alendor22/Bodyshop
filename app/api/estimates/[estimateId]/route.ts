@@ -18,7 +18,7 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ es
   if (!supabase) return NextResponse.json({ error: "database_not_configured" }, { status: 503 });
 
   const { data: estimate, error } = await supabase.from("estimates")
-    .select("id,job_id,vehicle,lines,totals,status,source,selection_model,photo_review_id,created_at,updated_at")
+    .select("id,job_id,vehicle,lines,totals,status,source,selection_model,photo_review_id,storage_days,created_at,updated_at")
     .eq("id", estimateId).maybeSingle();
   if (error) return NextResponse.json({ error: "estimate_query_failed" }, { status: 502 });
   if (!estimate) return NextResponse.json({ error: "estimate_not_found" }, { status: 404 });
@@ -50,6 +50,8 @@ const lineSchema = z.object({
   selection_method: z.enum(["hf_model", "deterministic", "shop_rate_card", "manual"]).optional()
 });
 const updateSchema = z.object({
+  // Omitted: keep the current work order. null: make it a standalone estimate.
+  job_id: z.string().uuid().nullable().optional(),
   vehicle: z.record(z.string(), z.unknown()).default({}),
   lines: z.array(lineSchema).max(100),
   storage_days: z.number().int().min(0).max(90).default(0),
@@ -67,12 +69,20 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ est
   const supabase = getSupabase();
   if (!supabase) return NextResponse.json({ error: "database_not_configured" }, { status: 503 });
 
+  if (parsed.data.job_id) {
+    const { data: job, error: jobError } = await supabase.from("jobs").select("id").eq("id", parsed.data.job_id).maybeSingle();
+    if (jobError) return NextResponse.json({ error: "job_lookup_failed" }, { status: 502 });
+    if (!job) return NextResponse.json({ error: "work_order_not_found" }, { status: 404 });
+  }
+
   const totals = calculateEstimate(parsed.data.lines as EstimateLine[], defaultRateCard, parsed.data.storage_days);
   const update: Record<string, unknown> = {
-    vehicle: parsed.data.vehicle, lines: totals.lines, totals, status: "draft", updated_at: new Date().toISOString()
+    vehicle: parsed.data.vehicle, lines: totals.lines, totals, storage_days: parsed.data.storage_days,
+    status: "draft", updated_at: new Date().toISOString()
   };
+  if (parsed.data.job_id !== undefined) update.job_id = parsed.data.job_id;
   if (parsed.data.selection_model) update.selection_model = parsed.data.selection_model;
-  const { data, error } = await supabase.from("estimates").update(update).eq("id", estimateId).select("id,status,totals").maybeSingle();
+  const { data, error } = await supabase.from("estimates").update(update).eq("id", estimateId).select("id,job_id,status,totals,storage_days").maybeSingle();
   if (error) return NextResponse.json({ error: "estimate_save_failed" }, { status: 502 });
   if (!data) return NextResponse.json({ error: "estimate_not_found" }, { status: 404 });
   return NextResponse.json({ estimate: data });
