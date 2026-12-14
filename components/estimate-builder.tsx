@@ -9,12 +9,23 @@ type Candidate = { candidate_id:string; description:string; part_number:string|n
 type Priced = { line_id:string; description:string; kind:Kind; units:number; unit_price:number; taxable:boolean; price_source:string; source_reference?:string|null; source_checked_at?:string|null; confidence:"high"|"medium"|"low"; selected_candidate_id?:string|null; candidates?:Candidate[]; selection_method?:"hf_model"|"deterministic"|"shop_rate_card"|"manual" };
 type Total = { subtotal:number; taxable_subtotal:number; storage:number; documentation:number; tax:number; total:number; needs_review:boolean; lines:Priced[] };
 
-export function EstimateBuilder() {
+// An estimate opened from its own page (for example one created from damage photos).
+export type OpenEstimate = {
+  id: string;
+  jobId: string | null;
+  vehicle?: Partial<Record<"year"|"make"|"model"|"trim"|"vin", string>>;
+  lines: Array<{ line_id?: string; description: string; kind: Kind; quantity?: number; units?: number; part_number?: string }>;
+};
+
+export function EstimateBuilder({ estimate }: { estimate?: OpenEstimate } = {}) {
   const jobs = useWorkStore((state) => state.jobs);
-  const [vehicle,setVehicle] = useState({year:"",make:"",model:"",trim:"",vin:""});
-  const [jobId,setJobId] = useState("");
+  const [vehicle,setVehicle] = useState({year:"",make:"",model:"",trim:"",vin:"",...(estimate?.vehicle||{})});
+  const [jobId,setJobId] = useState(estimate?.jobId||"");
   const [storageDays,setStorageDays] = useState(0);
-  const [drafts,setDrafts] = useState<Draft[]>([{line_id:"line-1",description:"",kind:"part",quantity:1,part_number:"",shop_price_reference:"",taxable:true}]);
+  const [drafts,setDrafts] = useState<Draft[]>(estimate?.lines.length
+    ? estimate.lines.map((line,index)=>({line_id:line.line_id||`line-${index+1}`,description:line.description,kind:line.kind,
+        quantity:line.quantity??line.units??1,part_number:line.part_number||"",shop_price_reference:"",taxable:true}))
+    : [{line_id:"line-1",description:"",kind:"part",quantity:1,part_number:"",shop_price_reference:"",taxable:true}]);
   const [priced,setPriced] = useState<Priced[]>([]);
   const [model,setModel] = useState("");
   const [total,setTotal] = useState<Total|null>(null);
@@ -38,8 +49,8 @@ export function EstimateBuilder() {
     setDrafts((current)=>current.map((line)=>line.line_id===id?{...line,...patch}:line));
     setTotal(null);
   }
-  async function requestJson(url:string, body:unknown) {
-    const response = await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  async function requestJson(url:string, body:unknown, method="POST") {
+    const response = await fetch(url,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || "Request failed");
     return payload;
@@ -87,8 +98,13 @@ export function EstimateBuilder() {
     if (!total) { setMessage("Calculate the draft before saving."); return; }
     setBusy(true);
     try {
-      await requestJson("/api/estimates",{job_id:jobId||null,vehicle,lines:priced,storage_days:storageDays,selection_model:model});
-      setMessage("Draft saved with its price-source comparison.");
+      if (estimate) {
+        await requestJson(`/api/estimates/${estimate.id}`,{vehicle,lines:priced,storage_days:storageDays,selection_model:model||undefined},"PUT");
+        setMessage("Estimate saved.");
+      } else {
+        await requestJson("/api/estimates",{job_id:jobId||null,vehicle,lines:priced,storage_days:storageDays,selection_model:model});
+        setMessage("Draft saved with its price-source comparison.");
+      }
     } catch(error) { setMessage(error instanceof Error?error.message:"Could not save."); }
     finally { setBusy(false); }
   }

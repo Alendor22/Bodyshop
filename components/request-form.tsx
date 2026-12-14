@@ -48,6 +48,11 @@ export function RequestForm() {
       try {
         await uploadPhotos(`/api/jobs/${payload.job.id}/photos`, { token: payload.photo_upload_token }, photos,
           (done, total) => setProgress(`${done} of ${total} photos uploaded`));
+        // Tell the shop the photos are in: this opens a draft estimate on the work order for staff.
+        setProgress("Sending photos to the shop…");
+        await fetch(`/api/jobs/${payload.job.id}/photos/complete`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: payload.photo_upload_token })
+        }).catch(() => null);
       } catch {
         // The request itself is saved; a failed photo upload shouldn't lose it.
         setPhotoWarning("Your request was received, but the photos didn't finish uploading. The shop may ask you to send them again.");
@@ -58,7 +63,7 @@ export function RequestForm() {
 
   if (stage === "done") {
     return <div className="empty-state success"><CheckCircle2 size={22} /><strong>Request received</strong>
-      A shop estimator will review your {photos.length ? "photos and " : ""}details and contact you.{photoWarning && <p className="form-error">{photoWarning}</p>}</div>;
+      {photos.length ? "Your photos are with the shop and an estimate has been started. " : ""}A shop estimator will review it and contact you.{photoWarning && <p className="form-error">{photoWarning}</p>}</div>;
   }
 
   const busy = stage !== "form";
