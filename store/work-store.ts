@@ -21,6 +21,8 @@ export type WorkOrder = {
   status: string;
   assigned_shop_name: string | null;
   created_at: string;
+  estimate_id?: string | null;
+  photo_count?: number;
 };
 
 export type View = "overview" | "incidents" | "jobs" | "estimates" | "cooperative";

@@ -33,10 +33,17 @@ export async function GET() {
   const supabase = getSupabase();
   if (!supabase) return NextResponse.json({ error: "database_not_configured" }, { status: 503 });
   const { data, error } = await supabase.from("jobs")
-    .select("id,customer_name,vehicle_summary,service_type,status,assigned_shop_name,created_at")
+    .select("id,customer_name,vehicle_summary,service_type,status,assigned_shop_name,created_at,estimates(id,created_at),job_photos(count)")
     .order("created_at", { ascending: false }).limit(100);
   if (error) return NextResponse.json({ error: "job_query_failed" }, { status: 502 });
-  return NextResponse.json({ jobs: data || [] });
+  // Flatten: latest estimate id and photo count per work order.
+  const jobs = (data || []).map(({ estimates, job_photos, ...job }) => {
+    const latest = ((estimates || []) as Array<{ id: string; created_at: string }>)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+    const photoCount = ((job_photos || []) as Array<{ count: number }>)[0]?.count || 0;
+    return { ...job, estimate_id: latest?.id || null, photo_count: photoCount };
+  });
+  return NextResponse.json({ jobs });
 }
 
 export async function POST(request: NextRequest) {

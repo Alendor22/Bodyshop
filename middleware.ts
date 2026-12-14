@@ -9,7 +9,7 @@ const staffRoute = createRouteMatcher(["/api/jobs(.*)", "/api/estimates(.*)"]);
 function isPublicIntake(request: NextRequest) {
   if (request.method !== "POST") return false;
   const path = request.nextUrl.pathname.replace(/\/$/, "");
-  return path === "/api/jobs" || /^\/api\/jobs\/[^/]+\/photos$/.test(path);
+  return path === "/api/jobs" || /^\/api\/jobs\/[^/]+\/photos(\/complete)?$/.test(path);
 }
 
 const clerkHandler = clerkMiddleware(async (auth, request) => {

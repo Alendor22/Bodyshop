@@ -113,3 +113,10 @@ button:disabled { opacity: .6; cursor: progress; }
 .public-card h1 { margin: 6px 0 8px; }
 .empty-state.success svg { color: var(--green); }
 @media (max-width: 640px) { .form-grid { grid-template-columns: 1fr; } }
+
+/* Work-order estimate actions and estimate page */
+.queue-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.compact { padding: 6px 10px; font-size: 12px; gap: 5px; display: inline-flex; align-items: center; }
+.estimate-page { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 16px; }
+.photo-thumb-lg { width: 120px; height: 120px; }
+@media (max-width: 640px) { .photo-thumb-lg { width: calc(33% - 6px); height: auto; aspect-ratio: 1; } .queue-row { flex-wrap: wrap; gap: 8px; } }

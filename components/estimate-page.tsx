@@ -1,0 +1,73 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { ArrowLeft, Camera, Sparkles } from "lucide-react";
+import { EstimateBuilder, type OpenEstimate } from "@/components/estimate-builder";
+import { useWorkStore } from "@/store/work-store";
+
+type Loaded = {
+  estimate: { id: string; job_id: string | null; vehicle: Record<string, unknown>; lines: OpenEstimate["lines"]; storage_days?: number; status: string; source: string; created_at: string };
+  job: { customer_name: string; phone: string; vehicle_summary: string; service_type: string; request_notes: string; status: string; assigned_shop_name: string | null } | null;
+  photos: string[];
+  ai_notes: string;
+  ai_model: string;
+};
+
+export function EstimatePage({ estimateId }: { estimateId: string }) {
+  const loadWorkspace = useWorkStore((state) => state.loadWorkspace);
+  const [data, setData] = useState<Loaded | null>(null);
+  const [error, setError] = useState<"signin" | "missing" | "failed" | null>(null);
+
+  useEffect(() => {
+    void loadWorkspace();
+    fetch(`/api/estimates/${estimateId}`, { cache: "no-store" })
+      .then(async (response) => {
+        if (response.status === 401 || response.status === 403) return setError("signin");
+        if (response.status === 404) return setError("missing");
+        if (!response.ok) return setError("failed");
+        setData(await response.json());
+      })
+      .catch(() => setError("failed"));
+  }, [estimateId, loadWorkspace]);
+
+  const back = <a className="button-secondary" href="/"><ArrowLeft size={14} />Dashboard</a>;
+  if (error) {
+    const message = error === "signin" ? "Sign in with a staff account to open this estimate."
+      : error === "missing" ? "This estimate doesn't exist or was removed." : "The estimate couldn't be loaded. Refresh to try again.";
+    return <main className="estimate-page"><div className="empty-state"><strong>Estimate unavailable</strong>{message}
+      <div className="top-actions" style={{ marginTop: 12 }}>{back}{error === "signin" && <a className="button-primary" href={`/sign-in?redirect_url=/estimates/${estimateId}`}>Sign in</a>}</div></div></main>;
+  }
+  if (!data) return <main className="estimate-page"><div className="empty-state"><strong>Loading estimate…</strong></div></main>;
+
+  const { estimate, job, photos, ai_notes, ai_model } = data;
+  const vehicle = Object.fromEntries(Object.entries(estimate.vehicle || {}).filter(([key]) => ["year", "make", "model", "trim", "vin"].includes(key))) as OpenEstimate["vehicle"];
+  const aiOff = ai_model === "none";
+
+  return (
+    <main className="estimate-page">
+      <header className="topbar">
+        <div><div className="eyebrow">Estimate · {estimate.source === "photos" ? "from damage photos" : "manual"} · {new Date(estimate.created_at).toLocaleString()}</div>
+          <h1>{job ? `${job.customer_name} · ${job.vehicle_summary}` : String(estimate.vehicle?.summary || "Estimate")}</h1></div>
+        <div className="top-actions">{back}</div>
+      </header>
+
+      {job && <div className="notice">{job.service_type} · {job.phone} · {job.assigned_shop_name || "Hub"} · {job.status.replaceAll("_", " ")}{job.request_notes ? ` — “${job.request_notes}”` : ""}</div>}
+
+      <section className="panel estimate-panel">
+        <div className="panel-header"><div><h2 className="panel-title">Damage photos</h2>
+          <p className="panel-subtitle">{photos.length} photo{photos.length === 1 ? "" : "s"}. Tap to open full size.</p></div>
+          <span className="pill"><Camera size={12} /> {photos.length}</span></div>
+        {photos.length ? <div className="photo-picker">{photos.map((url, index) => (
+          <a className="photo-thumb photo-thumb-lg" key={url} href={url} target="_blank" rel="noreferrer">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={url} alt={`Damage photo ${index + 1}`} />
+          </a>))}</div> : <p className="estimate-message">No photos on this estimate.</p>}
+        <div className="notice" style={{ marginTop: 12 }}><Sparkles size={12} /> {aiOff
+          ? "AI damage review isn't switched on yet (no vision model configured), so no repair lines were suggested. Add the lines below from the photos."
+          : ai_notes || `AI suggested ${estimate.lines.length} repair line${estimate.lines.length === 1 ? "" : "s"}. Check each against the photos.`}</div>
+      </section>
+
+      <EstimateBuilder estimate={{ id: estimate.id, jobId: estimate.job_id, vehicle, lines: estimate.lines || [], storageDays: estimate.storage_days || 0 }} />
+    </main>
+  );
+}

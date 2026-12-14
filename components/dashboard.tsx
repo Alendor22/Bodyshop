@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { EstimateBuilder } from "@/components/estimate-builder";
 import { PhotoReview } from "@/components/photo-review";
-import { Activity, AlertTriangle, BriefcaseBusiness, Building2, Calculator, Clock3, ExternalLink, ClipboardList, MapPinned, RefreshCw, ShieldCheck } from "lucide-react";
+import { Activity, AlertTriangle, BriefcaseBusiness, Building2, Calculator, Camera, Clock3, ExternalLink, FileText, ClipboardList, MapPinned, RefreshCw, ShieldCheck } from "lucide-react";
 import { useWorkStore } from "@/store/work-store";
 
 const navigation = [
@@ -16,6 +17,26 @@ const navigation = [
 
 function StatCard({ label, value, note, icon: Icon }: { label: string; value: string; note: string; icon: typeof Activity }) {
   return <section className="stat-card"><div className="stat-label"><span>{label}</span><Icon size={15} /></div><div className="stat-value">{value}</div><div className="stat-note">{note}</div></section>;
+}
+
+// Open a work order's estimate, or create one from its photos and go straight to it.
+function EstimateAction({ jobId, estimateId, photoCount }: { jobId: string; estimateId: string | null; photoCount: number }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  if (estimateId) return <a className="button-secondary compact" href={`/estimates/${estimateId}`}><FileText size={13} />Estimate</a>;
+  if (!photoCount) return null;
+  async function create() {
+    setBusy(true); setFailed(false);
+    const response = await fetch("/api/estimates/analyze", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ job_id: jobId })
+    }).catch(() => null);
+    const payload = await response?.json().catch(() => null);
+    if (response?.ok && payload?.estimate_id) router.push(`/estimates/${payload.estimate_id}`);
+    else { setBusy(false); setFailed(true); }
+  }
+  return <button className="button-primary compact" onClick={() => void create()} disabled={busy} title={failed ? "Couldn't create the estimate. Try again." : undefined}>
+    <Camera size={13} />{busy ? "Creating…" : failed ? "Retry estimate" : `Create estimate (${photoCount} photos)`}</button>;
 }
 
 export function Dashboard() {
@@ -77,16 +98,19 @@ export function Dashboard() {
           </section>}
           {jobView && <section className="panel">
             <div className="panel-header"><div><h2 className="panel-title">Work queue</h2><p className="panel-subtitle">Hub intake, partner assignments, and repair status</p></div><span className="pill">{jobs.length} records</span></div>
-            {jobsLocked ? <div className="empty-state"><strong>Staff access is not configured</strong>Configure Clerk and allowlisted staff IDs before viewing customer work orders.</div>
+            {jobsLocked ? <div className="empty-state"><strong>Staff sign-in required</strong>Sign in with an allowlisted staff account to see work orders and estimates.<div className="top-actions" style={{ marginTop: 10 }}><a className="button-primary" href="/sign-in?redirect_url=/">Sign in</a></div></div>
               : jobs.length ? <div className="queue-list">{jobs.slice(0, 8).map((job) => <div className="queue-row" key={job.id}>
                 <div><div className="queue-name">{job.customer_name} · {job.vehicle_summary}</div><div className="queue-details">{job.service_type} · {job.assigned_shop_name || "Hub review"} · {new Date(job.created_at).toLocaleDateString()}</div></div>
-                <span className={"pill " + (job.status === "hub_queue" ? "review" : "")}>{job.status.replaceAll("_", " ")}</span>
+                <div className="queue-actions">
+                  <span className={"pill " + (job.status === "hub_queue" ? "review" : "")}>{job.status.replaceAll("_", " ")}</span>
+                  <EstimateAction jobId={job.id} estimateId={job.estimate_id || null} photoCount={job.photo_count || 0} />
+                </div>
               </div>)}</div>
               : <div className="empty-state"><strong>No work orders yet</strong>Authorized customer requests enter the hub and are matched against cooperative-shop services and capacity.</div>}
           </section>}
         </div>
         {activeView === "estimates" && (jobsLocked
-          ? <section className="panel" style={{ marginTop: 16 }}><div className="empty-state"><strong>Staff sign-in required</strong>Estimates and damage photos are available to allowlisted staff once Clerk is configured.</div></section>
+          ? <section className="panel" style={{ marginTop: 16 }}><div className="empty-state"><strong>Staff sign-in required</strong>Sign in with an allowlisted staff account to create and price estimates.<div className="top-actions" style={{ marginTop: 10 }}><a className="button-primary" href="/sign-in?redirect_url=/">Sign in</a></div></div></section>
           : <><PhotoReview /><EstimateBuilder /></>)}
         {activeView === "cooperative" && <section className="panel" style={{ marginTop: 16 }}>
           <div className="panel-header"><div><h2 className="panel-title">Cooperative routing</h2><p className="panel-subtitle">Service type, covered ZIP codes, current capacity, and priority determine the first match.</p></div><span className="pill">Hub + partners</span></div>

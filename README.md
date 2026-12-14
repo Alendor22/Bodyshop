@@ -16,7 +16,8 @@ The optional Hugging Face model can choose only from returned compatible source 
 
 - Customers submit requests at `/request` (public, no account). They must consent to sharing with the cooperative, and they can attach up to 8 damage photos. Public intake rejects submissions that fill a hidden honeypot field and allows INTAKE_LIMIT_PER_PHONE requests per INTAKE_WINDOW_MINUTES.
 - The intake response includes a one-time photo upload token, stored hashed and valid for PHOTO_UPLOAD_TOKEN_HOURS. The request page uses it to attach photos to the new work order.
-- Staff open **Estimates → Damage photos** and pick a work order (its customer photos are included automatically), add shop photos if needed, and run the review. A vision model (LLM_VISION_MODEL, or LLM_MODEL if unset) suggests repair lines and hours or quantities. It never suggests prices. Staff edit the lines and send them to the pricing desk, where the licensed pricebook sources every price.
+- When a customer's photo uploads finish, the server reviews them and opens a draft estimate on the work order (once per work order). The customer only sees a confirmation. Staff find it under **Work orders → Estimate**, and a work order with photos but no estimate shows **Create estimate**.
+- Staff open **Estimates → Start an estimate from photos** and pick a work order (its customer photos are included automatically), add shop photos if needed, and run the review. A vision model (LLM_VISION_MODEL, or LLM_MODEL if unset) suggests repair lines and hours or quantities. It never suggests prices. Uploading takes staff straight to the new estimate's page (`/estimates/<id>`) with the photos, the suggested lines, and the pricing desk, where the licensed pricebook sources every price.
 - Browsers resize photos to about 1800px JPEG and upload directly to the private `damage-photos` Supabase Storage bucket through short-lived signed URLs. Photos never pass through a Vercel function and its request-size limit. Customers cannot trigger the AI review.
 
 ## Cooperative routing
@@ -29,7 +30,7 @@ Precise Line 1 Auto Body, 57 Malvern Street, Newark, NJ 07105. Body labor $50/ho
 
 ## Remaining setup
 
-1. Create Supabase and run migrations 001 through 004 in order (004 creates the private damage-photos bucket).
+1. Create Supabase and run migrations 001 through 006 in order (004 creates the private damage-photos bucket; 005 links estimates to their photos; 006 allows one automatic estimate per work order).
 2. Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to Vercel.
 3. Configure Clerk; add the publishable key, secret key, and staff IDs to Vercel.
 4. Add INCIDENT_INGEST_SECRET in Vercel and the matching INCIDENT_INGEST_URL and INCIDENT_INGEST_SECRET as GitHub Actions secrets.
