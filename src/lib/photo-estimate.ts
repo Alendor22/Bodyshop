@@ -38,6 +38,8 @@ export async function createPhotoEstimate(
     /** Fill in an estimate row that was already claimed, instead of inserting a new one. */
     estimateId?: string;
     source?: "photos" | "customer_photos";
+    /** On a re-run, keep the estimate's existing lines when the AI suggests none (e.g. the model call failed). */
+    keepLinesWhenNoneSuggested?: boolean;
   }
 ): Promise<PhotoEstimateResult> {
   const paths = (await presentPhotoPaths(supabase, input.photoPaths)).slice(0, 12);
@@ -84,8 +86,10 @@ export async function createPhotoEstimate(
     source: input.source || "photos",
     updated_at: now
   };
+  const { lines: _lines, ...rowWithoutLines } = estimateRow;
+  const keepLines = Boolean(input.estimateId && input.keepLinesWhenNoneSuggested && !vision.lines.length);
   const { data: estimate, error } = input.estimateId
-    ? await supabase.from("estimates").update(estimateRow).eq("id", input.estimateId).select("id").single()
+    ? await supabase.from("estimates").update(keepLines ? rowWithoutLines : estimateRow).eq("id", input.estimateId).select("id").single()
     : await supabase.from("estimates").insert(estimateRow).select("id").single();
   if (error || !estimate) throw new Error("estimate_create_failed");
 
