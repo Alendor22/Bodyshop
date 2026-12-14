@@ -31,7 +31,12 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ es
       ? supabase.from("photo_reviews").select("photo_paths,ai_notes,ai_model").eq("id", estimate.photo_review_id).maybeSingle()
       : Promise.resolve({ data: null })
   ]);
-  const photos = await signPhotoUrls(supabase, (review.data?.photo_paths as string[]) || [], 3600);
+  let photoPaths = (review.data?.photo_paths as string[]) || [];
+  if (!photoPaths.length && estimate.job_id) {
+    const { data: jobPhotos } = await supabase.from("job_photos").select("path").eq("job_id", estimate.job_id).order("created_at");
+    photoPaths = (jobPhotos || []).map((row) => row.path as string);
+  }
+  const photos = await signPhotoUrls(supabase, photoPaths, 3600);
   return NextResponse.json({ estimate, job: job.data, photos, ai_notes: review.data?.ai_notes || "", ai_model: review.data?.ai_model || "" });
 }
 

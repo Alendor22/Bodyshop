@@ -38,8 +38,12 @@ export async function createPhotoEstimate(
     /** Fill in an estimate row that was already claimed, instead of inserting a new one. */
     estimateId?: string;
     source?: "photos" | "customer_photos";
-    /** On a re-run, keep the estimate's existing lines when the AI suggests none (e.g. the model call failed). */
-    keepLinesWhenNoneSuggested?: boolean;
+    /**
+     * Re-run on an existing estimate: change only the AI review link and, when the AI
+     * suggested lines, the lines (clearing stale totals). Vehicle details, author, source,
+     * and — if nothing was suggested, e.g. the model call failed — lines and totals stay as saved.
+     */
+    rerun?: boolean;
   }
 ): Promise<PhotoEstimateResult> {
   const paths = (await presentPhotoPaths(supabase, input.photoPaths)).slice(0, 12);
@@ -86,10 +90,10 @@ export async function createPhotoEstimate(
     source: input.source || "photos",
     updated_at: now
   };
-  const { lines: _lines, ...rowWithoutLines } = estimateRow;
-  const keepLines = Boolean(input.estimateId && input.keepLinesWhenNoneSuggested && !vision.lines.length);
+  const rerunUpdate: Record<string, unknown> = { photo_review_id: review.data.id, selection_model: estimateRow.selection_model, updated_at: now };
+  if (vision.lines.length) Object.assign(rerunUpdate, { lines: estimateRow.lines, totals: {}, status: "draft" });
   const { data: estimate, error } = input.estimateId
-    ? await supabase.from("estimates").update(keepLines ? rowWithoutLines : estimateRow).eq("id", input.estimateId).select("id").single()
+    ? await supabase.from("estimates").update(input.rerun ? rerunUpdate : estimateRow).eq("id", input.estimateId).select("id").single()
     : await supabase.from("estimates").insert(estimateRow).select("id").single();
   if (error || !estimate) throw new Error("estimate_create_failed");
 

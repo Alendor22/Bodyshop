@@ -44,7 +44,7 @@ export async function POST(_request: NextRequest, context: { params: Promise<{ e
       createdBy: estimate.created_by,
       estimateId: estimate.id,
       source: estimate.source === "customer_photos" ? "customer_photos" : "photos",
-      keepLinesWhenNoneSuggested: true
+      rerun: true
     });
     return NextResponse.json({ estimate_id: estimate.id, lines: result.lines, notes: result.notes, model: result.model });
   } catch (caught) {

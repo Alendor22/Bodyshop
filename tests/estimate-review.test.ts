@@ -43,7 +43,7 @@ describe("Run AI review on an estimate", () => {
     expect(response.status).toBe(200);
     expect(createPhotoEstimate).toHaveBeenCalledWith(expect.anything(), {
       reviewId: "rev-1", jobId: JOB, photoPaths: ["jobs/a.jpg", "jobs/b.jpg"], createdBy: "customer-intake",
-      estimateId: EST, source: "customer_photos", keepLinesWhenNoneSuggested: true
+      estimateId: EST, source: "customer_photos", rerun: true
     });
   });
 
