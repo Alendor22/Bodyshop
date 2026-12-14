@@ -11,5 +11,8 @@ export async function GET() {
     .order("occurred_at", { ascending: false, nullsFirst: false })
     .limit(50);
   if (error) return NextResponse.json({ error: "incident_query_failed" }, { status: 502 });
-  return NextResponse.json({ incidents: data || [], configured: true });
+  // Feed refreshes every ~5 minutes; let the CDN serve repeat dashboard loads for a minute.
+  return NextResponse.json({ incidents: data || [], configured: true }, {
+    headers: { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=240" }
+  });
 }

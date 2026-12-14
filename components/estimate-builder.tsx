@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Calculator, Plus, Save, Search, Trash2 } from "lucide-react";
 import { useWorkStore } from "@/store/work-store";
 
@@ -20,6 +20,18 @@ export function EstimateBuilder() {
   const [total,setTotal] = useState<Total|null>(null);
   const [message,setMessage] = useState("");
   const [busy,setBusy] = useState(false);
+  // Lines sent from the damage photo review replace the draft lines and link the work order.
+  const estimateImport = useWorkStore((state) => state.estimateImport);
+  useEffect(() => {
+    if (!estimateImport) return;
+    setDrafts(estimateImport.lines.map((line, index) => ({
+      line_id: `photo-${estimateImport.id}-${index + 1}`, description: line.description, kind: line.kind,
+      quantity: line.quantity, part_number: "", taxable: true
+    })));
+    if (estimateImport.jobId) setJobId(estimateImport.jobId);
+    setPriced([]); setTotal(null);
+    setMessage(`${estimateImport.lines.length} lines added from damage photos. Compare prices to source them.`);
+  }, [estimateImport]);
   const hasLines = useMemo(()=>drafts.some((line)=>line.description.trim()),[drafts]);
 
   function edit(id:string, patch:Partial<Draft>) {

@@ -2,7 +2,8 @@
 
 import { useEffect } from "react";
 import { EstimateBuilder } from "@/components/estimate-builder";
-import { Activity, AlertTriangle, BriefcaseBusiness, Building2, Calculator, Clock3, ClipboardList, MapPinned, RefreshCw, ShieldCheck } from "lucide-react";
+import { PhotoReview } from "@/components/photo-review";
+import { Activity, AlertTriangle, BriefcaseBusiness, Building2, Calculator, Clock3, ExternalLink, ClipboardList, MapPinned, RefreshCw, ShieldCheck } from "lucide-react";
 import { useWorkStore } from "@/store/work-store";
 
 const navigation = [
@@ -18,7 +19,12 @@ function StatCard({ label, value, note, icon: Icon }: { label: string; value: st
 }
 
 export function Dashboard() {
-  const { activeView, setActiveView, incidents, jobs, jobsLocked, loadWorkspace } = useWorkStore();
+  const activeView = useWorkStore((state) => state.activeView);
+  const setActiveView = useWorkStore((state) => state.setActiveView);
+  const incidents = useWorkStore((state) => state.incidents);
+  const jobs = useWorkStore((state) => state.jobs);
+  const jobsLocked = useWorkStore((state) => state.jobsLocked);
+  const loadWorkspace = useWorkStore((state) => state.loadWorkspace);
   useEffect(() => { void loadWorkspace(); }, [loadWorkspace]);
 
   const openJobs = jobs.filter((job) => !["completed", "cancelled"].includes(job.status)).length;
@@ -44,6 +50,7 @@ export function Dashboard() {
           <div><div className="eyebrow">Precise Line 1 Auto Body · Newark, NJ</div><h1>{navigation.find((item) => item.id === activeView)?.label}</h1></div>
           <div className="top-actions">
             <button className="button-secondary" onClick={() => void loadWorkspace()}><RefreshCw size={14} />Refresh</button>
+            <a className="button-secondary" href="/request" target="_blank" rel="noreferrer"><ExternalLink size={14} />Customer request page</a>
             <a className="button-primary" href="/api/health">System status</a>
           </div>
         </header>
@@ -78,7 +85,9 @@ export function Dashboard() {
               : <div className="empty-state"><strong>No work orders yet</strong>Authorized customer requests enter the hub and are matched against cooperative-shop services and capacity.</div>}
           </section>}
         </div>
-        {activeView === "estimates" && <EstimateBuilder />}
+        {activeView === "estimates" && (jobsLocked
+          ? <section className="panel" style={{ marginTop: 16 }}><div className="empty-state"><strong>Staff sign-in required</strong>Estimates and damage photos are available to allowlisted staff once Clerk is configured.</div></section>
+          : <><PhotoReview /><EstimateBuilder /></>)}
         {activeView === "cooperative" && <section className="panel" style={{ marginTop: 16 }}>
           <div className="panel-header"><div><h2 className="panel-title">Cooperative routing</h2><p className="panel-subtitle">Service type, covered ZIP codes, current capacity, and priority determine the first match.</p></div><span className="pill">Hub + partners</span></div>
           <div className="empty-state"><strong>Partner directory is ready for setup</strong>Add member shops, approved services, coverage ZIP codes, capacity, contact, and assignment terms to the cooperative shop table.</div>

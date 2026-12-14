@@ -6,3 +6,5 @@ out
 !.env.example
 .vercel
 .DS_Store
+*.tsbuildinfo
+next-env.d.ts

@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { choosePartner, routeDisposition, type CooperativeShop } from "@/src/lib/cooperative-routing";
@@ -6,19 +7,29 @@ import { requireStaff } from "@/src/lib/staff-auth";
 
 export const runtime = "nodejs";
 
+// Public intake limits: a phone number may open this many requests per window.
+const INTAKE_LIMIT = Number(process.env.INTAKE_LIMIT_PER_PHONE || 3);
+const INTAKE_WINDOW_MINUTES = Number(process.env.INTAKE_WINDOW_MINUTES || 60);
+
 const jobInput = z.object({
-  customer_name: z.string().min(1).max(120),
-  phone: z.string().min(7).max(30),
-  vehicle_summary: z.string().min(3).max(180),
+  customer_name: z.string().trim().min(1).max(120),
+  phone: z.string().trim().min(7).max(30).regex(/^[\d\s()+.-]+$/),
+  vehicle_summary: z.string().trim().min(3).max(180),
   service_type: z.enum(["collision", "mechanical", "glass", "paint", "tow"]),
-  pickup_zip: z.string().regex(/^\\d{5}$/),
-  request_notes: z.string().max(1500).optional().default(""),
-  share_with_cooperative: z.literal(true)
+  pickup_zip: z.string().trim().regex(/^\d{5}$/),
+  request_notes: z.string().trim().max(1500).optional().default(""),
+  share_with_cooperative: z.literal(true),
+  // Honeypot: real forms leave this hidden field empty; bots tend to fill it.
+  website: z.string().max(0).optional()
 });
+
+function normalizePhone(phone: string) {
+  return phone.replace(/\D/g, "");
+}
 
 export async function GET() {
   const staffId = await requireStaff();
-  if (!staffId) return NextResponse.json({ error: "staff_access_not_configured_or_not_allowed" }, { status: 503 });
+  if (!staffId) return NextResponse.json({ error: "staff_access_not_configured_or_not_allowed" }, { status: 403 });
   const supabase = getSupabase();
   if (!supabase) return NextResponse.json({ error: "database_not_configured" }, { status: 503 });
   const { data, error } = await supabase.from("jobs")
@@ -33,39 +44,59 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: "invalid_request", details: parsed.error.flatten() }, { status: 400 });
   const supabase = getSupabase();
   if (!supabase) return NextResponse.json({ error: "intake_not_configured" }, { status: 503 });
+  const input = parsed.data;
+  const phone = normalizePhone(input.phone);
+  if (phone.length < 7) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
 
-  const { data: shops, error: shopsError } = await supabase.from("cooperative_shops")
-    .select("id,name,is_hub,active,service_types,coverage_zips,open_jobs,capacity,priority")
-    .eq("active", true);
-  if (shopsError) return NextResponse.json({ error: "shop_directory_unavailable" }, { status: 502 });
-  const directory = (shops || []) as CooperativeShop[];
+  const since = new Date(Date.now() - INTAKE_WINDOW_MINUTES * 60_000).toISOString();
+  const [recent, shopsResult] = await Promise.all([
+    supabase.from("jobs").select("id", { count: "exact", head: true }).eq("phone", phone).gte("created_at", since),
+    supabase.from("cooperative_shops")
+      .select("id,name,is_hub,active,service_types,coverage_zips,open_jobs,capacity,priority")
+      .eq("active", true)
+  ]);
+  if (recent.error) return NextResponse.json({ error: "intake_unavailable" }, { status: 502 });
+  if ((recent.count || 0) >= INTAKE_LIMIT) {
+    return NextResponse.json({ error: "too_many_requests" }, { status: 429, headers: { "Retry-After": String(INTAKE_WINDOW_MINUTES * 60) } });
+  }
+  if (shopsResult.error) return NextResponse.json({ error: "shop_directory_unavailable" }, { status: 502 });
+
+  const directory = (shopsResult.data || []) as CooperativeShop[];
   const hub = directory.find((shop) => shop.is_hub);
   if (!hub) return NextResponse.json({ error: "central_shop_not_configured" }, { status: 503 });
-  const partner = choosePartner(parsed.data, directory);
+  const partner = choosePartner(input, directory);
   const selected = partner || hub;
   const disposition = routeDisposition(partner);
 
+  // Customers get a short-lived token to attach damage photos to this request.
+  const photoToken = randomBytes(24).toString("base64url");
+  const photoTokenHours = Number(process.env.PHOTO_UPLOAD_TOKEN_HOURS || 24);
+
+  // open_jobs on cooperative_shops is kept in sync by a database trigger (migration 002).
   const { data: job, error } = await supabase.from("jobs").insert({
-    customer_name: parsed.data.customer_name,
-    phone: parsed.data.phone,
-    vehicle_summary: parsed.data.vehicle_summary,
-    service_type: parsed.data.service_type,
-    pickup_zip: parsed.data.pickup_zip,
-    request_notes: parsed.data.request_notes,
+    customer_name: input.customer_name,
+    phone,
+    vehicle_summary: input.vehicle_summary,
+    service_type: input.service_type,
+    pickup_zip: input.pickup_zip,
+    request_notes: input.request_notes,
     share_with_cooperative: true,
     assigned_shop_id: selected.id,
     assigned_shop_name: selected.name,
     status: disposition.status,
     routing_reason: disposition.reason,
-    customer_authorized_at: new Date().toISOString()
+    customer_authorized_at: new Date().toISOString(),
+    photo_upload_token_hash: createHash("sha256").update(photoToken).digest("hex"),
+    photo_upload_expires_at: new Date(Date.now() + photoTokenHours * 3_600_000).toISOString()
   }).select("id,status,assigned_shop_name").single();
   if (error || !job) return NextResponse.json({ error: "job_create_failed" }, { status: 502 });
 
-  await supabase.from("job_assignment_events").insert({
+  const { error: eventError } = await supabase.from("job_assignment_events").insert({
     job_id: job.id,
     assigned_shop_id: selected.id,
     assignment_type: partner ? "automatic_partner_match" : "central_hub_fallback",
     reason: disposition.reason
   });
-  return NextResponse.json({ job }, { status: 201 });
+  if (eventError) console.error("job_assignment_event_failed", job.id, eventError.message);
+  return NextResponse.json({ job, photo_upload_token: photoToken }, { status: 201 });
 }
