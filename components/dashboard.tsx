@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect } from "react";
-import { Activity, AlertTriangle, BriefcaseBusiness, Building2, Clock3, ClipboardList, MapPinned, RefreshCw, ShieldCheck } from "lucide-react";
+import { EstimateBuilder } from "@/components/estimate-builder";
+import { Activity, AlertTriangle, BriefcaseBusiness, Building2, Calculator, Clock3, ClipboardList, MapPinned, RefreshCw, ShieldCheck } from "lucide-react";
 import { useWorkStore } from "@/store/work-store";
 
 const navigation = [
   { id: "overview", label: "Overview", icon: Activity },
   { id: "incidents", label: "Incident watch", icon: MapPinned },
   { id: "jobs", label: "Work orders", icon: BriefcaseBusiness },
+  { id: "estimates", label: "Estimates", icon: Calculator },
   { id: "cooperative", label: "Co-op shops", icon: Building2 }
 ] as const;
 
@@ -76,6 +78,7 @@ export function Dashboard() {
               : <div className="empty-state"><strong>No work orders yet</strong>Authorized customer requests enter the hub and are matched against cooperative-shop services and capacity.</div>}
           </section>}
         </div>
+        {activeView === "estimates" && <EstimateBuilder />}
         {activeView === "cooperative" && <section className="panel" style={{ marginTop: 16 }}>
           <div className="panel-header"><div><h2 className="panel-title">Cooperative routing</h2><p className="panel-subtitle">Service type, covered ZIP codes, current capacity, and priority determine the first match.</p></div><span className="pill">Hub + partners</span></div>
           <div className="empty-state"><strong>Partner directory is ready for setup</strong>Add member shops, approved services, coverage ZIP codes, capacity, contact, and assignment terms to the cooperative shop table.</div>

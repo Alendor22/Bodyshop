@@ -1,0 +1,116 @@
+"use client";
+import { useMemo, useState } from "react";
+import { Calculator, Plus, Save, Search, Trash2 } from "lucide-react";
+import { useWorkStore } from "@/store/work-store";
+
+type Kind = "body" | "mechanical" | "paint" | "part" | "material" | "fee";
+type Draft = { line_id:string; description:string; kind:Kind; quantity:number; part_number:string; shop_unit_price?:number; taxable:boolean };
+type Candidate = { candidate_id:string; description:string; part_number:string|null; unit_price:number|null; labor_hours:number|null; source:string; source_reference:string; checked_at:string; confidence:"high"|"medium"|"low"; match_quality:"exact"|"likely"|"weak"; is_compatible:boolean; available:boolean|null };
+type Priced = { line_id:string; description:string; kind:Kind; units:number; unit_price:number; taxable:boolean; price_source:string; source_reference?:string|null; source_checked_at?:string|null; confidence:"high"|"medium"|"low"; selected_candidate_id?:string|null; candidates?:Candidate[]; selection_method?:"hf_model"|"deterministic"|"shop_rate_card"|"manual" };
+type Total = { subtotal:number; taxable_subtotal:number; storage:number; documentation:number; tax:number; total:number; needs_review:boolean; lines:Priced[] };
+
+export function EstimateBuilder() {
+  const jobs = useWorkStore((state) => state.jobs);
+  const [vehicle,setVehicle] = useState({year:"",make:"",model:"",trim:"",vin:""});
+  const [jobId,setJobId] = useState("");
+  const [storageDays,setStorageDays] = useState(0);
+  const [drafts,setDrafts] = useState<Draft[]>([{line_id:"line-1",description:"",kind:"part",quantity:1,part_number:"",taxable:true}]);
+  const [priced,setPriced] = useState<Priced[]>([]);
+  const [model,setModel] = useState("");
+  const [total,setTotal] = useState<Total|null>(null);
+  const [message,setMessage] = useState("");
+  const [busy,setBusy] = useState(false);
+  const hasLines = useMemo(()=>drafts.some((line)=>line.description.trim()),[drafts]);
+
+  function edit(id:string, patch:Partial<Draft>) {
+    setDrafts((current)=>current.map((line)=>line.line_id===id?{...line,...patch}:line));
+    setTotal(null);
+  }
+  async function requestJson(url:string, body:unknown) {
+    const response = await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "Request failed");
+    return payload;
+  }
+  async function lookup() {
+    const entries=drafts.filter((line)=>line.description.trim());
+    if (!entries.length) { setMessage("Add at least one estimate line."); return; }
+    setBusy(true); setMessage(""); setTotal(null);
+    try {
+      const payload=await requestJson("/api/estimates/lookup",{
+        vehicle:{year:vehicle.year?Number(vehicle.year):undefined,make:vehicle.make||undefined,model:vehicle.model||undefined,trim:vehicle.trim||undefined,vin:vehicle.vin||undefined},
+        lines:entries.map((line)=>({...line,part_number:line.part_number||undefined,shop_unit_price:line.kind==="fee"?line.shop_unit_price:undefined}))
+      });
+      setPriced(payload.lines||[]); setModel(payload.selection_model||"");
+      setMessage("Pricebook matches loaded. Review the source and selected candidate.");
+    } catch(error) { setMessage(error instanceof Error?error.message:"Price lookup failed."); }
+    finally { setBusy(false); }
+  }
+  async function calculate() {
+    if (!priced.length) { setMessage("Compare prices before calculating."); return; }
+    setBusy(true);
+    try {
+      const payload=await requestJson("/api/estimates/preview",{lines:priced,storage_days:storageDays});
+      setTotal(payload.estimate);
+      setMessage("Preliminary only. Staff review is required before sharing.");
+    } catch(error) { setMessage(error instanceof Error?error.message:"Estimate calculation failed."); }
+    finally { setBusy(false); }
+  }
+  function choose(lineId:string,candidateId:string) {
+    const line=priced.find((item)=>item.line_id===lineId);
+    const candidate=line?.candidates?.find((item)=>item.candidate_id===candidateId);
+    const draft=drafts.find((item)=>item.line_id===lineId);
+    if (!line||!candidate||!draft||!candidate.is_compatible) return;
+    const labor=["body","mechanical","paint"].includes(line.kind);
+    setPriced((current)=>current.map((item)=>item.line_id!==lineId?item:{
+      ...item,units:labor?(candidate.labor_hours||0):draft.quantity,
+      unit_price:labor?item.unit_price:(candidate.unit_price||0),
+      price_source:candidate.source,source_reference:candidate.source_reference,
+      source_checked_at:candidate.checked_at,confidence:candidate.confidence,
+      selected_candidate_id:candidate.candidate_id,selection_method:"manual"
+    }));
+    setTotal(null);
+  }
+  async function save() {
+    if (!total) { setMessage("Calculate the draft before saving."); return; }
+    setBusy(true);
+    try {
+      await requestJson("/api/estimates",{job_id:jobId||null,vehicle,lines:priced,storage_days:storageDays,selection_model:model});
+      setMessage("Draft saved with its price-source comparison.");
+    } catch(error) { setMessage(error instanceof Error?error.message:"Could not save."); }
+    finally { setBusy(false); }
+  }
+
+  return <section className="panel estimate-panel">
+    <div className="panel-header"><div><h2 className="panel-title">Estimate pricing desk</h2><p className="panel-subtitle">Look up sourced labor operations and parts, compare candidates, then apply the shop rate card.</p></div><span className="pill">Draft · review required</span></div>
+    <div className="estimate-form-grid">
+      <label>Year<input value={vehicle.year} onChange={(e)=>setVehicle({...vehicle,year:e.target.value})} placeholder="2021"/></label>
+      <label>Make<input value={vehicle.make} onChange={(e)=>setVehicle({...vehicle,make:e.target.value})} placeholder="Hyundai"/></label>
+      <label>Model<input value={vehicle.model} onChange={(e)=>setVehicle({...vehicle,model:e.target.value})} placeholder="Tucson"/></label>
+      <label>Trim<input value={vehicle.trim} onChange={(e)=>setVehicle({...vehicle,trim:e.target.value})} placeholder="SEL"/></label>
+      <label className="wide-field">VIN<input value={vehicle.vin} onChange={(e)=>setVehicle({...vehicle,vin:e.target.value})} placeholder="Optional, for fitment"/></label>
+      <label className="wide-field">Work order<select value={jobId} onChange={(e)=>setJobId(e.target.value)}><option value="">Standalone estimate</option>{jobs.map((job)=><option key={job.id} value={job.id}>{job.customer_name} · {job.vehicle_summary}</option>)}</select></label>
+    </div>
+    <div className="estimate-lines">{drafts.map((line)=><div className="estimate-line-editor" key={line.line_id}>
+      <select aria-label="Line type" value={line.kind} onChange={(e)=>edit(line.line_id,{kind:e.target.value as Kind})}>{(["body","mechanical","paint","part","material","fee"] as Kind[]).map((kind)=><option key={kind}>{kind}</option>)}</select>
+      <input aria-label="Description" value={line.description} onChange={(e)=>edit(line.line_id,{description:e.target.value})} placeholder="Operation, part, material or fee"/>
+      <input aria-label="Part number" value={line.part_number} onChange={(e)=>edit(line.line_id,{part_number:e.target.value})} placeholder="Part #"/>
+      <input aria-label="Hours or quantity" type="number" min="0" step="0.1" value={line.quantity} onChange={(e)=>edit(line.line_id,{quantity:Number(e.target.value)})}/>
+      {line.kind==="fee"&&<input aria-label="Fee amount" type="number" min="0" step="0.01" value={line.shop_unit_price||""} onChange={(e)=>edit(line.line_id,{shop_unit_price:Number(e.target.value)})} placeholder="Fee $"/>}
+      <button className="icon-button" aria-label="Remove line" onClick={()=>{setDrafts((items)=>items.filter((item)=>item.line_id!==line.line_id));setPriced((items)=>items.filter((item)=>item.line_id!==line.line_id));setTotal(null);}}><Trash2 size={15}/></button>
+    </div>)}<button className="button-secondary" onClick={()=>setDrafts((items)=>[...items,{line_id:"line-"+Date.now(),description:"",kind:"part",quantity:1,part_number:"",taxable:true}])}><Plus size={14}/>Add line</button></div>
+    {priced.length>0&&<div className="comparison-list"><div className="comparison-heading"><strong>Price comparisons</strong><span>Match selection: {model||"source comparator"}</span></div>
+      {priced.map((line)=><article className="comparison-card" key={line.line_id}><div className="comparison-line-title"><strong>{line.description}</strong><span className="pill">{line.confidence} confidence</span></div>
+        <div className="comparison-detail">{line.price_source} · {line.source_reference||"No source"} · {line.source_checked_at?new Date(line.source_checked_at).toLocaleDateString():"No date"}</div>
+        {!!line.candidates?.length&&<label className="candidate-picker">Select candidate<select value={line.selected_candidate_id||""} onChange={(e)=>choose(line.line_id,e.target.value)}><option value="">Choose match</option>{line.candidates.filter((c)=>c.is_compatible).map((c)=><option key={c.candidate_id} value={c.candidate_id}>{c.description} · {c.unit_price!==null?"$"+c.unit_price.toFixed(2):(c.labor_hours||0)+" hrs"} · {c.source} · {c.match_quality}</option>)}</select></label>}
+      </article>)}
+    </div>}
+    <div className="estimate-actions"><label>Storage days<input type="number" min="0" max="90" value={storageDays} onChange={(e)=>{setStorageDays(Number(e.target.value));setTotal(null);}}/></label>
+      <button className="button-primary" disabled={busy||!hasLines} onClick={()=>void lookup()}><Search size={14}/>{busy?"Looking up…":"Compare prices"}</button>
+      <button className="button-secondary" disabled={busy||!priced.length} onClick={()=>void calculate()}><Calculator size={14}/>Calculate</button>
+      <button className="button-secondary" disabled={busy||!total} onClick={()=>void save()}><Save size={14}/>Save draft</button></div>
+    {total&&<div className="estimate-total-card"><div><span>Subtotal incl. fees</span><strong>{"$"+total.subtotal.toFixed(2)}</strong></div><div><span>Taxable subtotal</span><strong>{"$"+total.taxable_subtotal.toFixed(2)}</strong></div><div><span>Tax</span><strong>{"$"+total.tax.toFixed(2)}</strong></div><div className="estimate-grand-total"><span>Preliminary total</span><strong>{"$"+total.total.toFixed(2)}</strong></div>{total.needs_review&&<p>At least one line needs a sourced match or estimator review.</p>}</div>}
+    {message&&<p className="estimate-message" role="status">{message}</p>}
+    <p className="footer-note">A Hugging Face model may rank provider candidates; it cannot invent prices, labor times, or source references. A licensed pricebook connection and shop approval are required.</p>
+  </section>;
+}

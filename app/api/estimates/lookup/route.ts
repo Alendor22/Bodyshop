@@ -1,0 +1,99 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { defaultRateCard, type EstimateKind } from "@/src/lib/estimate-pricing";
+import { comparePricebook, selectPriceCandidates, type PriceLookupRequest } from "@/src/lib/pricebook";
+import { requireStaff } from "@/src/lib/staff-auth";
+
+export const runtime = "nodejs";
+
+const inputSchema = z.object({
+  vehicle: z.object({
+    vin: z.string().max(32).optional(),
+    year: z.number().int().min(1900).max(2100).optional(),
+    make: z.string().max(100).optional(),
+    model: z.string().max(100).optional(),
+    trim: z.string().max(100).optional()
+  }),
+  lines: z.array(z.object({
+    line_id: z.string().min(1).max(80),
+    kind: z.enum(["body", "mechanical", "paint", "part", "material", "fee"]),
+    description: z.string().min(1).max(250),
+    quantity: z.number().min(0).max(1000),
+    part_number: z.string().max(100).optional(),
+    shop_unit_price: z.number().min(0).max(100000).optional(),
+    shop_price_reference: z.string().max(250).optional(),
+    taxable: z.boolean().default(true)
+  })).min(1).max(50)
+});
+
+export async function POST(request: NextRequest) {
+  const staffId = await requireStaff();
+  if (!staffId) return NextResponse.json({ error: "staff_access_not_configured_or_not_allowed" }, { status: 503 });
+  const parsed = inputSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "invalid_lookup_request", details: parsed.error.flatten() }, { status: 400 });
+  if (!process.env.PRICEBOOK_COMPARE_URL || !process.env.PRICEBOOK_API_KEY) {
+    return NextResponse.json({ error: "licensed_pricebook_not_configured" }, { status: 503 });
+  }
+
+  const requestData = parsed.data as PriceLookupRequest;
+  try {
+    const result = await comparePricebook(requestData);
+    const selection = await selectPriceCandidates(requestData.lines, result.candidates);
+    const candidatesById = new Map(result.candidates.map((candidate) => [candidate.candidate_id, candidate]));
+
+    const lines = parsed.data.lines.map((draft) => {
+      const candidateId = selection.selected[draft.line_id];
+      const candidate = candidateId ? candidatesById.get(candidateId) : undefined;
+      const isLabor = ["body", "mechanical", "paint"].includes(draft.kind);
+      const hasValidProviderValue = candidate && candidate.is_compatible && candidate.match_quality !== "weak" &&
+        (isLabor ? candidate.labor_hours !== null && candidate.labor_hours !== undefined
+          : candidate.unit_price !== null && candidate.unit_price !== undefined);
+      const manualShopPrice = draft.kind === "fee" && typeof draft.shop_unit_price === "number";
+      const rate = draft.kind === "body" ? defaultRateCard.body_rate
+        : draft.kind === "mechanical" ? defaultRateCard.mechanical_rate
+        : draft.kind === "paint" ? defaultRateCard.paint_rate
+        : 0;
+
+      return {
+        line_id: draft.line_id,
+        description: draft.description,
+        kind: draft.kind as EstimateKind,
+        units: hasValidProviderValue && isLabor ? candidate!.labor_hours! : draft.quantity,
+        unit_price: hasValidProviderValue && !isLabor ? candidate!.unit_price! : manualShopPrice ? draft.shop_unit_price! : rate,
+        taxable: draft.taxable,
+        price_source: hasValidProviderValue ? candidate!.source : manualShopPrice ? "Shop-supplied fee schedule" : "No verified price match",
+        source_reference: hasValidProviderValue ? candidate!.source_reference : manualShopPrice ? (draft.shop_price_reference || "shop-rate-card") : null,
+        source_checked_at: hasValidProviderValue ? candidate!.checked_at : manualShopPrice ? new Date().toISOString() : null,
+        confidence: hasValidProviderValue ? candidate!.confidence : manualShopPrice ? "medium" : "low",
+        selected_candidate_id: hasValidProviderValue ? candidate!.candidate_id : null,
+        candidates: result.candidates.filter((item) => item.line_id === draft.line_id),
+        selection_method: hasValidProviderValue ? selection.method : manualShopPrice ? "shop_rate_card" : "deterministic"
+      };
+    });
+
+    return NextResponse.json({
+      provider: result.provider,
+      selection_model: selection.model,
+      selection_method: selection.method,
+      lines,
+      comparisons: requestData.lines.map((line) => ({
+        line_id: line.line_id,
+        candidates: result.candidates.filter((candidate) => candidate.line_id === line.line_id)
+      })),
+      rate_card: {
+        body_rate: defaultRateCard.body_rate,
+        mechanical_rate: defaultRateCard.mechanical_rate,
+        paint_rate: defaultRateCard.paint_rate,
+        tax_rate: defaultRateCard.tax_rate,
+        storage_daily: defaultRateCard.storage_daily,
+        documentation_fee: defaultRateCard.documentation_fee
+      },
+      human_review_required: true,
+      note: "The model can select only a candidate returned by the configured source. It cannot create or modify prices or labor times."
+    });
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "pricebook_lookup_failed";
+    const status = code === "pricebook_not_configured" ? 503 : 502;
+    return NextResponse.json({ error: code }, { status });
+  }
+}
