@@ -1,6 +1,7 @@
 export type EstimateKind = "body" | "mechanical" | "paint" | "part" | "material" | "fee";
 export type PriceCandidate = {
   candidate_id: string;
+  line_id: string;
   description: string;
   part_number: string | null;
   unit_price: number | null;
