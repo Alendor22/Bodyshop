@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { EstimateBuilder } from "@/components/estimate-builder";
 import { PhotoReview } from "@/components/photo-review";
 import { Activity, AlertTriangle, BriefcaseBusiness, Building2, Calculator, Camera, Clock3, ExternalLink, FileText, ClipboardList, MapPinned, RefreshCw, ShieldCheck } from "lucide-react";
-import { SignedIn, SignedOut, UserButton } from "@clerk/nextjs";
+import { Show, UserButton } from "@clerk/nextjs";
 import { useWorkStore } from "@/store/work-store";
 
 const navigation = [
@@ -75,8 +75,8 @@ export function Dashboard({ clerkEnabled = false }: { clerkEnabled?: boolean }) 
             <a className="button-secondary" href="/request" target="_blank" rel="noreferrer"><ExternalLink size={14} />Customer request page</a>
             <a className="button-secondary" href="/api/health">System status</a>
             {clerkEnabled && <>
-              <SignedOut><a className="button-primary" href="/sign-in?redirect_url=/">Staff sign in</a></SignedOut>
-              <SignedIn><UserButton /></SignedIn>
+              <Show when="signed-out"><a className="button-primary" href="/sign-in?redirect_url=/">Staff sign in</a></Show>
+              <Show when="signed-in"><UserButton /></Show>
             </>}
           </div>
         </header>
