@@ -90,7 +90,12 @@ export function EstimateBuilder({ estimate }: { estimate?: OpenEstimate } = {}) 
         lines:entries.map((line)=>({...line,part_number:line.part_number||undefined,shop_unit_price:["body","mechanical","paint"].includes(line.kind)?undefined:line.shop_unit_price,shop_price_reference:line.shop_price_reference||undefined}))
       });
       setPriced(payload.lines||[]); setModel(payload.selection_model||"");
-      setMessage(payload.provider==="eBay Browse API · active listing comparison"?"eBay active listing comparisons loaded; verify fitment and shipping.":"Manual shop estimate ready. Enter amounts from your estimate or supplier quote.");
+      const provider=String(payload.provider||"");
+      const missingVehicle=!vehicle.year||!vehicle.make||!vehicle.model;
+      setMessage(missingVehicle?"Enter the vehicle's year, make and model so parts can be matched and priced."
+        :provider.startsWith("eBay")?"eBay active listing comparisons loaded; verify fitment and shipping."
+        :provider.startsWith("Reference price list")?(payload.note||"Reference prices loaded; confirm the variant and current price with the supplier.")
+        :"Manual shop estimate ready. Enter amounts from your estimate or supplier quote.");
     } catch(error) { setMessage(error instanceof Error?error.message:"Price lookup failed."); }
     finally { setBusy(false); }
   }
