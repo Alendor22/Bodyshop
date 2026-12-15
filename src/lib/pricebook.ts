@@ -64,6 +64,7 @@ export type ReferencePriceRow = {
   year_to: number;
   part_key: string;
   side: "left" | "right" | null;
+  position: "front" | "rear" | null;
   description: string;
   part_number: string | null;
   unit_price: number | string;
@@ -74,13 +75,13 @@ export type ReferencePriceRow = {
   notes: string | null;
 };
 
-// Order matters: the first matching phrase wins ("bumper cover" before "bumper").
+// Order matters: the first matching phrase wins ("bumper grille" is a grille, not a cover).
 const PART_KEYS: Array<[string, RegExp]> = [
+  ["fog_light", /\bfog\s*(light|lamp)s?\b/],
+  ["grille", /\bgrill(e)?\b/],
   ["bumper_cover", /\b(bumper\s*cover|fascia|bumper)\b/],
   ["headlight", /\b(head\s*light|head\s*lamp)s?\b/],
   ["taillight", /\b(tail\s*light|tail\s*lamp)s?\b/],
-  ["fog_light", /\bfog\s*(light|lamp)s?\b/],
-  ["grille", /\bgrill(e)?\b/],
   ["fender", /\bfender\b/],
   ["hood", /\bhood\b/],
   ["mirror", /\bmirror\b/],
@@ -88,8 +89,13 @@ const PART_KEYS: Array<[string, RegExp]> = [
   ["door", /\bdoor\b/]
 ];
 
+// Pieces of an assembly ("bumper bracket", "headlight bulb", "lower grille"). The reference list
+// holds whole assemblies, so these lines are left for manual pricing rather than mispriced.
+const SUBCOMPONENT = /\b(bracket|reinforcement|absorber|impact\s*bar|armature|retainer|support|mount|molding|moulding|trim|clip|bolt|bulb|lens|emblem|liner|garnish|insert|lower|valance|seal|harness|wiring|cap|guide|spoiler|lip|sensor|camera)s?\b/;
+
 export function partKeyFor(description: string) {
   const text = description.toLowerCase();
+  if (SUBCOMPONENT.test(text)) return null;
   return PART_KEYS.find(([, pattern]) => pattern.test(text))?.[0] || null;
 }
 
@@ -97,6 +103,13 @@ export function sideFor(description: string): "left" | "right" | null {
   const text = description.toLowerCase();
   if (/\b(left|lh|driver)\b/.test(text)) return "left";
   if (/\b(right|rh|passenger)\b/.test(text)) return "right";
+  return null;
+}
+
+export function positionFor(description: string): "front" | "rear" | null {
+  const text = description.toLowerCase();
+  if (/\b(rear|back)\b/.test(text)) return "rear";
+  if (/\bfront\b/.test(text)) return "front";
   return null;
 }
 
@@ -111,11 +124,13 @@ export function matchReferencePrices(input: PriceLookupRequest, rows: ReferenceP
     const key = partKeyFor(line.description);
     if (!key) return [];
     const side = sideFor(line.description);
+    const position = positionFor(line.description);
     const partNeedle = line.part_number ? normalizedPart(line.part_number) : "";
     return rows.filter((row) =>
       norm(row.make) === norm(make) && norm(row.model) === norm(model) &&
       year >= row.year_from && year <= row.year_to && row.part_key === key &&
       (!row.side || !side || row.side === side) &&
+      (!row.position || !position || row.position === position) &&
       (!partNeedle || (row.part_number && normalizedPart(row.part_number) === partNeedle))
     ).map((row) => {
       const exact = Boolean(partNeedle);
@@ -144,7 +159,7 @@ async function searchReferencePrices(input: PriceLookupRequest) {
   const { make, model } = input.vehicle;
   if (!make || !model) return { provider: "Reference price list", candidates: [] as PriceCandidate[] };
   const { data, error } = await supabase.from("reference_prices")
-    .select("id,make,model,year_from,year_to,part_key,side,description,part_number,unit_price,condition,source,source_reference,checked_at,notes")
+    .select("id,make,model,year_from,year_to,part_key,side,position,description,part_number,unit_price,condition,source,source_reference,checked_at,notes")
     .eq("active", true).ilike("make", make).ilike("model", model).limit(500);
   if (error) throw new Error("reference_prices_lookup_failed");
   return {

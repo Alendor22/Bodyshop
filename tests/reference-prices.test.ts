@@ -3,7 +3,7 @@ import { matchReferencePrices, partKeyFor, sideFor, type ReferencePriceRow } fro
 import { vehicleFromEstimate } from "@/components/estimate-builder";
 
 const row = (over: Partial<ReferencePriceRow>): ReferencePriceRow => ({
-  id: "r1", make: "Infiniti", model: "Q60", year_from: 2017, year_to: 2022, part_key: "headlight", side: "left",
+  id: "r1", make: "Infiniti", model: "Q60", year_from: 2017, year_to: 2022, part_key: "headlight", side: "left", position: null,
   description: "Headlamp assembly, left (OEM)", part_number: "26060-5CH0A", unit_price: "1249.08", condition: "new_oem",
   source: "InfinitiPartsDeal.com", source_reference: "https://www.infinitipartsdeal.com/oem-2017-infiniti-q60-headlight.html",
   checked_at: "2026-12-15T03:40:00Z", notes: "w/o adaptive", ...over
@@ -44,5 +44,18 @@ describe("reference price list", () => {
   it("fills year, make and model from a photo estimate's vehicle summary", () => {
     expect(vehicleFromEstimate({ summary: "2017 Infiniti Q60" })).toEqual({ year: "2017", make: "Infiniti", model: "Q60", trim: "", vin: "" });
     expect(vehicleFromEstimate({ year: "2020", make: "Honda", model: "Civic", summary: "2017 Infiniti Q60" })).toMatchObject({ year: "2020", make: "Honda" });
+  });
+
+  it("keeps front and rear apart and leaves assembly pieces for manual pricing", () => {
+    const rows = [row({ id: "front-cover", part_key: "bumper_cover", side: null, position: "front" })];
+    const line = (description: string) => ({ vehicle, lines: [{ line_id: "a", kind: "part" as const, description, quantity: 1 }] });
+    expect(matchReferencePrices(line("Replace rear bumper cover"), rows)).toEqual([]);
+    expect(matchReferencePrices(line("Replace front bumper cover"), rows)).toHaveLength(1);
+    expect(matchReferencePrices(line("Replace bumper cover"), rows)).toHaveLength(1);
+    expect(partKeyFor("Replace front bumper bracket")).toBeNull();
+    expect(partKeyFor("Replace bumper reinforcement")).toBeNull();
+    expect(partKeyFor("Replace lower grille")).toBeNull();
+    expect(partKeyFor("Replace front bumper grille")).toBe("grille");
+    expect(partKeyFor("Replace headlight bulb")).toBeNull();
   });
 });

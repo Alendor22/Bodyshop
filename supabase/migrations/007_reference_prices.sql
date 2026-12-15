@@ -9,6 +9,7 @@ create table if not exists public.reference_prices (
   year_to int not null,
   part_key text not null,           -- bumper_cover, headlight, fender, grille, hood, ...
   side text check (side in ('left', 'right')),
+  position text check (position in ('front', 'rear')),
   description text not null,
   part_number text,
   unit_price numeric(10,2) not null check (unit_price >= 0),
