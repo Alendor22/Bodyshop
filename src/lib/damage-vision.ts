@@ -1,4 +1,4 @@
-import { aiEndpoint } from "@/src/lib/ai-config";
+import { aiEndpoint, samplingFor } from "@/src/lib/ai-config";
 import type { EstimateKind } from "@/src/lib/estimate-pricing";
 
 export const PHOTO_BUCKET = "damage-photos";
@@ -58,7 +58,7 @@ export async function suggestLinesFromPhotos(imageUrls: string[], context: strin
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + apiKey },
       body: JSON.stringify({
         model,
-        temperature: 0,
+        ...samplingFor(endpoint),
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
           {

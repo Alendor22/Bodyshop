@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { aiEndpoint, aiStatus } from "@/src/lib/ai-config";
+import { aiEndpoint, aiStatus, samplingFor } from "@/src/lib/ai-config";
 
 const clear = ["LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL", "LLM_VISION_MODEL", "HF_TOKEN", "HF_BASE_URL", "HF_PRICE_MATCH_MODEL", "HF_VISION_MODEL", "HF_TRIAGE_MODEL"];
 afterEach(() => vi.unstubAllEnvs());
@@ -35,5 +35,20 @@ describe("AI configuration", () => {
     expect(status.vision).toEqual({ provider: "huggingface", model: "org/vision" });
     expect(status.triage).toBeNull();
     expect(JSON.stringify(status)).not.toContain("secret-token");
+  });
+
+  it("never sends a temperature to Anthropic (current Claude models reject values below 1)", () => {
+    expect(samplingFor({ baseUrl: "https://api.anthropic.com/v1" })).toEqual({});
+    expect(samplingFor({ baseUrl: "https://router.huggingface.co/v1" })).toEqual({ temperature: 0 });
+    expect(samplingFor({ baseUrl: "https://api.openai.com/v1" })).toEqual({ temperature: 0 });
+    expect(samplingFor({ baseUrl: "https://notanthropic.com.example/v1" })).toEqual({ temperature: 0 });
+  });
+
+  it("routes photo review and incident summaries to Claude when LLM_* points at Anthropic", () => {
+    setEnv({ HF_TOKEN: "hf", HF_PRICE_MATCH_MODEL: "org/chat", HF_VISION_MODEL: "org/vision",
+      LLM_BASE_URL: "https://api.anthropic.com/v1", LLM_API_KEY: "sk-ant", LLM_MODEL: "claude-sonnet-5-5", LLM_VISION_MODEL: "claude-sonnet-5-5" });
+    expect(aiEndpoint("vision")).toMatchObject({ baseUrl: "https://api.anthropic.com/v1", model: "claude-sonnet-5-5", provider: "custom" });
+    expect(aiEndpoint("triage")).toMatchObject({ model: "claude-sonnet-5-5", provider: "custom" });
+    expect(aiEndpoint("price_match")).toMatchObject({ provider: "huggingface" });
   });
 });
