@@ -18,6 +18,7 @@ export type EstimateLine = {
   line_id?: string;
   description: string;
   kind: EstimateKind;
+  part_number?: string | null;
   units: number;
   unit_price: number;
   taxable: boolean;

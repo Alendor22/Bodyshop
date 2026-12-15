@@ -12,6 +12,7 @@ const inputSchema = z.object({
     line_id: z.string().max(80).optional(),
     description: z.string().min(1).max(250),
     kind: z.enum(["body", "mechanical", "paint", "part", "material", "fee"]),
+    part_number: z.string().max(100).nullable().optional(),
     units: z.number().min(0).max(1000),
     unit_price: z.number().min(0).max(100000),
     taxable: z.boolean(),
