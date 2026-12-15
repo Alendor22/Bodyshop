@@ -35,6 +35,15 @@ export function aiEndpoint(purpose: AiPurpose): AiEndpoint | null {
   return null;
 }
 
+/**
+ * Sampling fields to send with a request. Anthropic's OpenAI-compatible endpoint rejects any
+ * temperature below 1 on current Claude models (HTTP 400), so it gets none; other providers
+ * get temperature 0 for repeatable answers.
+ */
+export function samplingFor(endpoint: Pick<AiEndpoint, "baseUrl">): { temperature?: number } {
+  return /(^|\.)anthropic\.com/i.test(new URL(endpoint.baseUrl).hostname) ? {} : { temperature: 0 };
+}
+
 /** Which AI features are switched on, for the health check. Never includes keys. */
 export function aiStatus() {
   return Object.fromEntries((["vision", "triage", "price_match"] as AiPurpose[]).map((purpose) => {

@@ -1,4 +1,4 @@
-import { aiEndpoint } from "@/src/lib/ai-config";
+import { aiEndpoint, samplingFor } from "@/src/lib/ai-config";
 import type { FeedIncident } from "@/src/lib/incident-feed";
 
 export type TriageResult = {
@@ -28,7 +28,7 @@ export async function summarizeIncident(incident: FeedIncident): Promise<TriageR
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + apiKey },
       body: JSON.stringify({
         model,
-        temperature: 0,
+        ...samplingFor(endpoint),
         messages: [
           { role: "system", content: "Summarize public traffic alert text for a repair-shop staff queue. Return JSON with summary, confidence from 0 to 1, and classification as collision, vehicle_disabled, or other. Use only supplied text. Do not infer damage, injured people, identity, contact details, or need for service." },
           { role: "user", content: incident.title + "\n" + incident.description }

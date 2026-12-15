@@ -1,4 +1,4 @@
-import { aiEndpoint } from "@/src/lib/ai-config";
+import { aiEndpoint, samplingFor } from "@/src/lib/ai-config";
 import { z } from "zod";
 import type { EstimateKind, PriceCandidate } from "@/src/lib/estimate-pricing";
 
@@ -217,7 +217,7 @@ export async function selectPriceCandidates(
           headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
           body: JSON.stringify({
             model,
-            temperature: 0,
+            ...samplingFor(endpoint),
             messages: [
               { role: "system", content: "Choose the best compatible estimate catalog candidate for each repair line. Return JSON only in the form { selections: [{ line_id, candidate_id }] }. Select only candidate IDs supplied in the input. Never create or edit a price, labor time, part number, fitment, or source. If there is no suitable match, omit that line." },
               { role: "user", content: JSON.stringify({ requested_lines: lines, candidates: choices }) }
