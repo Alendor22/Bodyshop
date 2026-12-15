@@ -61,7 +61,9 @@ export function EstimatePage({ estimateId }: { estimateId: string }) {
   if (!data) return <main className="estimate-page"><div className="empty-state"><strong>Loading estimate…</strong></div></main>;
 
   const { estimate, job, photos, ai_notes, ai_model } = data;
-  const vehicle = Object.fromEntries(Object.entries(estimate.vehicle || {}).filter(([key]) => ["year", "make", "model", "trim", "vin"].includes(key))) as OpenEstimate["vehicle"];
+  // Keep the "2017 Infiniti Q60" summary (or the work order's) so the pricing desk can fill year/make/model.
+  const vehicle = Object.fromEntries(Object.entries(estimate.vehicle || {}).filter(([key]) => ["year", "make", "model", "trim", "vin", "summary"].includes(key))) as OpenEstimate["vehicle"];
+  if (vehicle && !vehicle.summary && job?.vehicle_summary) vehicle.summary = job.vehicle_summary;
   const aiOff = ai_model === "none";
 
   return (

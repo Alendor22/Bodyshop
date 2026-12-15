@@ -58,4 +58,18 @@ describe("reference price list", () => {
     expect(partKeyFor("Replace front bumper grille")).toBe("grille");
     expect(partKeyFor("Replace headlight bulb")).toBeNull();
   });
+
+  it("prices every part line from the Q60 photo review", () => {
+    const rows = [
+      row({ id: "bc", part_key: "bumper_cover", side: null, position: "front" }),
+      row({ id: "hl", part_key: "headlight", side: "left", position: "front" }),
+      row({ id: "fd", part_key: "fender", side: "left", position: "front" }),
+      row({ id: "gr", part_key: "grille", side: null, position: "front", year_to: 2018 })
+    ];
+    const lines = ["Replace front bumper cover", "Replace front headlight assembly left", "Replace front fender left", "Replace front grille"]
+      .map((description, index) => ({ line_id: "photo-" + index, kind: "part" as const, description, quantity: 1 }));
+    const found = matchReferencePrices({ vehicle: { year: 2017, make: "Infiniti", model: "Q60" }, lines }, rows);
+    expect(found.map((c) => c.candidate_id)).toEqual(["ref:bc", "ref:hl", "ref:fd", "ref:gr"]);
+  });
 });
+
