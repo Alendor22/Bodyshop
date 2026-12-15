@@ -93,6 +93,21 @@ const PART_KEYS: Array<[string, RegExp]> = [
 // holds whole assemblies, so these lines are left for manual pricing rather than mispriced.
 const SUBCOMPONENT = /\b(bracket|reinforcement|absorber|impact\s*bar|armature|retainer|support|mount|molding|moulding|trim|clip|bolt|bulb|lens|emblem|liner|garnish|insert|lower|valance|seal|harness|wiring|cap|guide|spoiler|lip|sensor|camera)s?\b/;
 
+// For marketplace titles: assembly pieces sold on their own. Unlike line descriptions, a title may
+// mention sensors, cameras or fog-light holes and still be the whole assembly.
+const TITLE_PIECE = /\b(bracket|reinforcement|absorber|impact\s*bar|armature|retainer|support|mount|molding|moulding|trim\s*strip|clip|bolt|bulb|lens\s*only|emblem|liner|garnish|insert|lower\s*grill(e)?|valance|seal|harness|wiring|cap|guide|spoiler|lip|cover\s*only|bezel|ballast|module)s?\b/;
+
+/** Does a listing title sell this whole part (not a piece of it, nor a different part)? */
+export function titleSellsPart(title: string, key: string) {
+  const text = title.toLowerCase();
+  const pattern = PART_KEYS.find(([name]) => name === key)?.[1];
+  if (!pattern || !pattern.test(text) || TITLE_PIECE.test(text)) return false;
+  if (key === "bumper_cover" && !/\b(bumper\s*cover|fascia|bumper)\b/.test(text.replace(/bumper\s*grill(e)?/g, ""))) return false;
+  if (key === "grille" && /\bbumper\s*cover\b/.test(text)) return false;
+  if (key === "headlight" && /\bfog\b/.test(text)) return false;
+  return true;
+}
+
 export function partKeyFor(description: string) {
   const text = description.toLowerCase();
   if (SUBCOMPONENT.test(text)) return null;
@@ -202,10 +217,52 @@ function normalizedPart(value: string) {
   return value.toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 
+const REPAIR_VERBS = /\b(replace|repair|refinish|r&i|r\s*&\s*i|remove and install|install|blend|align)\b/gi;
+
+/** "Replace front headlight assembly left" -> "front headlight assembly left" for a marketplace search. */
+export function searchablePart(description: string) {
+  return description.replace(REPAIR_VERBS, " ").replace(/\s+/g, " ").trim();
+}
+
+function yearsInTitle(title: string) {
+  const ranges: Array<[number, number]> = [];
+  const pattern = /\b((?:19|20)\d{2})(?:\s*[-–/]\s*((?:19|20)?\d{2}))?\b/g;
+  for (const match of title.matchAll(pattern)) {
+    const start = Number(match[1]);
+    let end = start;
+    if (match[2]) end = match[2].length === 2 ? Math.floor(start / 100) * 100 + Number(match[2]) : Number(match[2]);
+    if (end >= start && end - start <= 25) ranges.push([start, end]);
+  }
+  // Short ranges sellers use, like "17-22" (read as 2017-2022).
+  for (const match of title.matchAll(/(?:^|[\s(])(\d{2})\s*-\s*(\d{2})(?=[\s),]|$)/g)) {
+    const start = 2000 + Number(match[1]), end = 2000 + Number(match[2]);
+    if (end >= start && end - start <= 25) ranges.push([start, end]);
+  }
+  return ranges;
+}
+
+/** Does a marketplace title plausibly describe this exact part for this vehicle? Pure; tested. */
+export function titleFitsLine(title: string, vehicle: PriceLookupRequest["vehicle"], description: string) {
+  const text = title.toLowerCase();
+  if (!vehicle.year || !vehicle.make || !vehicle.model) return false;
+  if (!text.includes(vehicle.make.toLowerCase())) return false;
+  const model = vehicle.model.toLowerCase().replace(/\s+/g, "");
+  if (!text.replace(/\s+/g, "").includes(model)) return false;
+  const years = yearsInTitle(title);
+  if (!years.some(([from, to]) => vehicle.year! >= from && vehicle.year! <= to)) return false;
+  const key = partKeyFor(description);
+  if (!key || !titleSellsPart(title, key)) return false;
+  const side = sideFor(description), titleSide = sideFor(title);
+  if (side && titleSide && side !== titleSide) return false;
+  const position = positionFor(description), titlePosition = positionFor(title);
+  if (position && titlePosition && position !== titlePosition) return false;
+  return true;
+}
+
 async function searchEbayLine(input: PriceLookupRequest, line: PriceLookupLine, token: string, apiRoot: string) {
   if (line.kind !== "part" && line.kind !== "material") return [] as PriceCandidate[];
   const vehicle = [input.vehicle.year, input.vehicle.make, input.vehicle.model, input.vehicle.trim].filter(Boolean).join(" ");
-  const query = line.part_number || [vehicle, line.description].filter(Boolean).join(" ");
+  const query = line.part_number || [vehicle, searchablePart(line.description)].filter(Boolean).join(" ");
   if (!query.trim()) return [] as PriceCandidate[];
 
   const url = new URL(apiRoot + "/buy/browse/v1/item_summary/search");
@@ -230,6 +287,10 @@ async function searchEbayLine(input: PriceLookupRequest, line: PriceLookupLine, 
     const price = Number(item.price?.value);
     if (!Number.isFinite(price) || price < 0 || !item.itemId || !item.title) return [];
     const matchingPart = Boolean(partNeedle) && normalizedPart(item.title).includes(partNeedle);
+    // Without a part number (e.g. lines from a photo review), a listing is a "likely" match only
+    // when its title names this vehicle, a year range covering it, the same part, and no
+    // conflicting side or front/rear.
+    const likely = !partNeedle && titleFitsLine(item.title, input.vehicle, line.description);
     const shippingValue = Number(item.shippingOptions?.[0]?.shippingCost?.value || 0);
     const totalPrice = Number.isFinite(shippingValue) ? price + shippingValue : price;
     const title = item.title + (item.shippingOptions?.[0]?.shippingCost ? " (shipping included in comparison)" : " (shipping may be additional)");
@@ -243,9 +304,9 @@ async function searchEbayLine(input: PriceLookupRequest, line: PriceLookupLine, 
       source: "eBay Browse API",
       source_reference: item.itemWebUrl || ("https://www.ebay.com/itm/" + item.itemId),
       checked_at: checkedAt,
-      confidence: matchingPart ? "medium" as const : "low" as const,
-      match_quality: matchingPart ? "exact" as const : "weak" as const,
-      is_compatible: matchingPart,
+      confidence: matchingPart || likely ? "medium" as const : "low" as const,
+      match_quality: matchingPart ? "exact" as const : likely ? "likely" as const : "weak" as const,
+      is_compatible: matchingPart || likely,
       available: item.estimatedAvailabilityStatus !== "OUT_OF_STOCK"
     }];
   });
@@ -282,7 +343,21 @@ export async function comparePricebook(input: PriceLookupRequest) {
     if (!parsed.success) throw new Error("pricebook_response_invalid");
     return { provider: parsed.data.provider, candidates: parsed.data.candidates as PriceCandidate[] };
   }
-  if (process.env.EBAY_CLIENT_ID && process.env.EBAY_CLIENT_SECRET) return searchEbay(input);
+  if (process.env.EBAY_CLIENT_ID && process.env.EBAY_CLIENT_SECRET) {
+    // Live eBay listings alongside the researched reference prices. If eBay is unavailable
+    // (e.g. a keyset that is still disabled), the reference prices still load.
+    const [ebay, reference] = await Promise.allSettled([searchEbay(input), searchReferencePrices(input)]);
+    if (ebay.status === "rejected") console.error("ebay_lookup_failed", ebay.reason instanceof Error ? ebay.reason.message : ebay.reason);
+    const candidates = [
+      ...(ebay.status === "fulfilled" ? ebay.value.candidates : []),
+      ...(reference.status === "fulfilled" ? reference.value.candidates : [])
+    ];
+    if (ebay.status === "rejected" && reference.status === "rejected") throw ebay.reason;
+    const provider = ebay.status === "fulfilled"
+      ? "eBay Browse API · active listing comparison" + (reference.status === "fulfilled" && reference.value.candidates.length ? " + reference price list" : "")
+      : "Reference price list · eBay unavailable";
+    return { provider, candidates };
+  }
   return searchReferencePrices(input);
 }
 

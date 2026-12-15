@@ -111,7 +111,8 @@ export function EstimateBuilder({ estimate }: { estimate?: OpenEstimate } = {}) 
       const provider=String(payload.provider||"");
       const missingVehicle=!vehicle.year||!vehicle.make||!vehicle.model;
       setMessage(missingVehicle?"Enter the vehicle's year, make and model so parts can be matched and priced."
-        :provider.startsWith("eBay")?"eBay active listing comparisons loaded; verify fitment and shipping."
+        :provider.includes("eBay unavailable")?"eBay didn't respond (check that the eBay keyset is enabled). Showing reference prices."
+        :provider.startsWith("eBay")?"eBay listings and reference prices loaded; verify fitment, condition and shipping."
         :provider.startsWith("Reference price list")?(payload.note||"Reference prices loaded; confirm the variant and current price with the supplier.")
         :"Manual shop estimate ready. Enter amounts from your estimate or supplier quote.");
     } catch(error) { setMessage(error instanceof Error?error.message:"Price lookup failed."); }
