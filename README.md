@@ -33,7 +33,7 @@ Precise Line 1 Auto Body, 57 Malvern Street, Newark, NJ 07105. Body labor $50/ho
 1. Create Supabase and run migrations 001 through 006 in order (004 creates the private damage-photos bucket; 005 links estimates to their photos; 006 allows one automatic estimate per work order).
 2. Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to Vercel.
 3. Configure Clerk; add the publishable key, secret key, and staff IDs to Vercel.
-4. Add INCIDENT_INGEST_SECRET in Vercel and the matching INCIDENT_INGEST_URL and INCIDENT_INGEST_SECRET as GitHub Actions secrets.
+4. Add INCIDENT_INGEST_SECRET in Vercel and the matching INCIDENT_INGEST_SECRET as a GitHub Actions secret (the workflow already targets https://bodyshop-mu.vercel.app/api/incidents/ingest; set a repository variable INCIDENT_INGEST_URL only to change it).
 5. Add cooperative member shops to Supabase with services, ZIP coverage, capacity, and contact details.
 6. Confirm paint rate and fee taxability. Add eBay developer credentials only if public marketplace comparisons are wanted.
 7. Optionally set LLM_VISION_MODEL (falls back to LLM_MODEL) for damage-photo review.

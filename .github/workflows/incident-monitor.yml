@@ -15,13 +15,26 @@ jobs:
     steps:
       - name: Ingest current public incident feed
         env:
-          INCIDENT_INGEST_URL: ${{ secrets.INCIDENT_INGEST_URL }}
+          # The app's public production address. The *-lend-co.vercel.app aliases sit behind
+          # Vercel's login, which blocks this job, so they must not be used. To point the job
+          # elsewhere (e.g. a custom domain), set a repository *variable* INCIDENT_INGEST_URL.
+          INCIDENT_INGEST_URL: ${{ vars.INCIDENT_INGEST_URL || 'https://bodyshop-mu.vercel.app/api/incidents/ingest' }}
           INCIDENT_INGEST_SECRET: ${{ secrets.INCIDENT_INGEST_SECRET }}
         run: |
-          test -n "$INCIDENT_INGEST_URL"
-          test -n "$INCIDENT_INGEST_SECRET"
-          curl --fail --silent --show-error --max-time 30 \
+          if [ -z "$INCIDENT_INGEST_SECRET" ]; then
+            echo "::error::INCIDENT_INGEST_SECRET is not set in GitHub Actions secrets."; exit 1
+          fi
+          case "$INCIDENT_INGEST_URL" in
+            *-lend-co.vercel.app*) echo "::error::$INCIDENT_INGEST_URL is behind Vercel login; use the public address."; exit 1 ;;
+          esac
+          status=$(curl --silent --show-error --max-time 30 -o response.json -w "%{http_code}" \
             -X POST "$INCIDENT_INGEST_URL" \
             -H "Authorization: Bearer $INCIDENT_INGEST_SECRET" \
             -H "Content-Type: application/json" \
-            -d '{}'
+            -d '{}')
+          echo "HTTP $status"; cat response.json; echo
+          case "$status" in
+            200) ;;
+            401) echo "::error::Ingest rejected the secret: GitHub's INCIDENT_INGEST_SECRET must match the one in Vercel."; exit 1 ;;
+            *) echo "::error::Ingest failed with HTTP $status."; exit 1 ;;
+          esac
