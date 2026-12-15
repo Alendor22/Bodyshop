@@ -45,6 +45,39 @@ const SYSTEM_PROMPT = [
   "Never give prices. notes: one or two sentences for the estimator, including photo quality problems."
 ].join(" ");
 
+const MAX_INLINE_IMAGE_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Download each photo on the server and pass it inline as a base64 data URL, so the AI
+ * provider never has to fetch our (short-lived, signed) storage links itself.
+ */
+async function inlineImages(imageUrls: string[]) {
+  const images = await Promise.all(imageUrls.map(async (url) => {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+      if (!response.ok) return null;
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (!bytes.length || bytes.length > MAX_INLINE_IMAGE_BYTES) return null;
+      const type = (response.headers.get("content-type") || "image/jpeg").split(";")[0].trim();
+      return `data:${type};base64,${bytes.toString("base64")}`;
+    } catch {
+      return null;
+    }
+  }));
+  return images.filter((image): image is string => Boolean(image));
+}
+
+/** The provider's own error message, shortened, for the estimate notes and the logs. */
+async function providerError(response: Response) {
+  const raw = await response.text().catch(() => "");
+  let message = raw;
+  try {
+    const parsed = JSON.parse(raw) as { error?: { message?: string } | string; message?: string };
+    message = (typeof parsed.error === "string" ? parsed.error : parsed.error?.message) || parsed.message || raw;
+  } catch { /* not JSON */ }
+  return message.replace(/\s+/g, " ").trim().slice(0, 240);
+}
+
 export async function suggestLinesFromPhotos(imageUrls: string[], context: string): Promise<VisionResult> {
   // Hugging Face (the app's AI provider) by default; LLM_* overrides. See src/lib/ai-config.ts.
   const endpoint = aiEndpoint("vision");
@@ -52,6 +85,10 @@ export async function suggestLinesFromPhotos(imageUrls: string[], context: strin
     return { lines: [], notes: "AI photo review is not configured. Add lines manually.", model: "none" };
   }
   const { baseUrl, apiKey, model } = endpoint;
+  const images = await inlineImages(imageUrls);
+  if (!images.length) return { lines: [], notes: "Couldn't load the photos for AI review. Add lines manually.", model };
+  const skipped = imageUrls.length - images.length;
+  const skippedNote = skipped ? ` ${skipped} of ${imageUrls.length} photos couldn't be included (too large or unavailable), so check those by eye.` : "";
   try {
     const response = await fetch(baseUrl + "/chat/completions", {
       method: "POST",
@@ -65,14 +102,18 @@ export async function suggestLinesFromPhotos(imageUrls: string[], context: strin
             role: "user",
             content: [
               { type: "text", text: context ? "Vehicle / request: " + context.slice(0, 400) : "Vehicle details not provided." },
-              ...imageUrls.map((url) => ({ type: "image_url", image_url: { url } }))
+              ...images.map((url) => ({ type: "image_url", image_url: { url } }))
             ]
           }
         ]
       }),
       signal: AbortSignal.timeout(45_000)
     });
-    if (!response.ok) return { lines: [], notes: "AI photo review failed (" + response.status + "). Add lines manually.", model };
+    if (!response.ok) {
+      const reason = await providerError(response);
+      console.error("ai_photo_review_failed", response.status, model, reason);
+      return { lines: [], notes: `AI photo review failed (${response.status}${reason ? ": " + reason : ""}). Add lines manually.`, model };
+    }
     const payload = await response.json() as { choices?: Array<{ message?: { content?: string } }> };
     const text = payload.choices?.[0]?.message?.content || "";
     const parsed = JSON.parse(text.match(/\{[\s\S]*\}/)?.[0] || "{}") as { lines?: unknown[]; notes?: unknown };
@@ -80,7 +121,7 @@ export async function suggestLinesFromPhotos(imageUrls: string[], context: strin
       .slice(0, 40)
       .map((line) => toLine((line || {}) as Record<string, unknown>))
       .filter((line): line is SuggestedLine => line !== null);
-    return { lines, notes: String(parsed.notes || "").slice(0, 600), model };
+    return { lines, notes: (String(parsed.notes || "").slice(0, 600) + skippedNote).trim(), model };
   } catch {
     return { lines: [], notes: "AI photo review timed out or returned unreadable output. Add lines manually.", model };
   }
