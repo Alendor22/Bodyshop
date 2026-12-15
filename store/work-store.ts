@@ -62,26 +62,25 @@ export const useWorkStore = create<WorkState>((set) => ({
   importEstimateLines: (payload) => set({ estimateImport: { ...payload, id: Date.now() } }),
   loadWorkspace: async (options) => {
     set({ loading: true });
-    try {
-      // Staff refresh pulls the live NJ511 feed first (the server skips it if pulled < 2 min ago;
-      // signed-out visitors get 403 and just see the stored list).
-      if (options?.pullFeed) await fetch("/api/incidents/refresh", { method: "POST", cache: "no-store" }).catch(() => null);
-      const [incidentResponse, jobResponse] = await Promise.all([
-        fetch("/api/incidents", { cache: "no-store" }),
-        fetch("/api/jobs", { cache: "no-store" })
-      ]);
-      const incidentPayload = incidentResponse.ok ? await incidentResponse.json() : { incidents: [] };
-      const jobPayload = jobResponse.ok ? await jobResponse.json() : { jobs: [] };
-      set({
-        incidents: Array.isArray(incidentPayload.incidents) ? incidentPayload.incidents : [],
-        jobs: Array.isArray(jobPayload.jobs) ? jobPayload.jobs : [],
-        jobsLocked: !jobResponse.ok,
-        lastPulledAt: typeof incidentPayload.last_pulled_at === "string" ? incidentPayload.last_pulled_at : null,
-        refreshedAt: new Date().toISOString(),
-        loading: false
+    const loadIncidents = async () => {
+      const response = await fetch("/api/incidents", { cache: "no-store" }).catch(() => null);
+      const payload = response?.ok ? await response.json() : null;
+      if (payload) set({
+        incidents: Array.isArray(payload.incidents) ? payload.incidents : [],
+        lastPulledAt: typeof payload.last_pulled_at === "string" ? payload.last_pulled_at : null
       });
-    } catch {
-      set({ loading: false });
-    }
+    };
+    const loadJobs = async () => {
+      const response = await fetch("/api/jobs", { cache: "no-store" }).catch(() => null);
+      const payload = response?.ok ? await response.json() : { jobs: [] };
+      set({ jobs: Array.isArray(payload.jobs) ? payload.jobs : [], jobsLocked: !response?.ok });
+    };
+    // Work orders and the stored incident list show straight away; the live NJ511 pull (staff only,
+    // skipped server-side if checked < 2 min ago) runs alongside and reloads incidents when done.
+    const pullFeed = options?.pullFeed
+      ? fetch("/api/incidents/refresh", { method: "POST", cache: "no-store" }).then((response) => response.ok ? loadIncidents() : undefined).catch(() => undefined)
+      : Promise.resolve();
+    await Promise.all([loadJobs(), loadIncidents(), pullFeed]);
+    set({ loading: false, refreshedAt: new Date().toISOString() });
   }
 }));

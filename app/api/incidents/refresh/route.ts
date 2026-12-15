@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { runIncidentIngest } from "@/src/lib/incident-ingest";
+import { lastFeedPull, runIncidentIngest } from "@/src/lib/incident-ingest";
 import { requireStaff } from "@/src/lib/staff-auth";
 import { getSupabase } from "@/src/lib/supabase";
 
@@ -16,10 +16,9 @@ export async function POST() {
   const supabase = getSupabase();
   if (!supabase) return NextResponse.json({ error: "database_not_configured" }, { status: 503 });
 
-  const { data: latest } = await supabase.from("traffic_incidents")
-    .select("last_seen_at").order("last_seen_at", { ascending: false, nullsFirst: false }).limit(1).maybeSingle();
-  const lastPulled = latest?.last_seen_at ? new Date(latest.last_seen_at as string).getTime() : 0;
-  if (Date.now() - lastPulled < MIN_INTERVAL_MS) return NextResponse.json({ skipped: true, last_pulled_at: latest?.last_seen_at || null });
+  const lastPulledAt = await lastFeedPull(supabase);
+  const lastPulled = lastPulledAt ? new Date(lastPulledAt).getTime() : 0;
+  if (Date.now() - lastPulled < MIN_INTERVAL_MS) return NextResponse.json({ skipped: true, last_pulled_at: lastPulledAt });
 
   try {
     const result = await runIncidentIngest(supabase);

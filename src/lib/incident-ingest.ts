@@ -18,9 +18,26 @@ async function mapLimited<T, R>(items: T[], limit: number, fn: (item: T) => Prom
 }
 
 /** Pull the NJ511 feed, summarize new nearby incidents and store them. Used by the scheduled job and by staff Refresh. */
+export const NJ511_FEED = "nj511";
+
+/** When the NJ511 feed was last checked successfully, or null if never. */
+export async function lastFeedPull(supabase: SupabaseClient) {
+  const { data } = await supabase.from("feed_status").select("last_pulled_at").eq("feed", NJ511_FEED).maybeSingle();
+  return (data?.last_pulled_at as string | undefined) || null;
+}
+
+async function recordPull(supabase: SupabaseClient, received: number) {
+  const { error } = await supabase.from("feed_status")
+    .upsert({ feed: NJ511_FEED, last_pulled_at: new Date().toISOString(), last_received: received }, { onConflict: "feed" });
+  if (error) console.error("feed_status_update_failed", error);
+}
+
 export async function runIncidentIngest(supabase: SupabaseClient) {
   const nearby = await getNearbyIncidents();
-  if (!nearby.length) return { received: 0, summarized: 0, stored: 0 };
+  if (!nearby.length) {
+    await recordPull(supabase, 0);
+    return { received: 0, summarized: 0, stored: 0 };
+  }
 
   // Incidents already summarized on an earlier run keep their summary; only new ones go to the LLM.
   const { data: existing, error: existingError } = await supabase.from("traffic_incidents")
@@ -45,5 +62,6 @@ export async function runIncidentIngest(supabase: SupabaseClient) {
     const { error } = await supabase.from("traffic_incidents").upsert(rows, { onConflict: "source_event_id" });
     if (error) throw error;
   }
+  await recordPull(supabase, nearby.length);
   return { received: nearby.length, summarized: newRows.length, stored: newRows.length + knownRows.length };
 }
