@@ -13,18 +13,29 @@ type Total = { subtotal:number; taxable_subtotal:number; storage:number; documen
 export type OpenEstimate = {
   id: string;
   jobId: string | null;
-  vehicle?: Partial<Record<"year"|"make"|"model"|"trim"|"vin", string>>;
+  vehicle?: Partial<Record<"year"|"make"|"model"|"trim"|"vin"|"summary", string>>;
   storageDays?: number;
   // Lines straight from photo review are unpriced; lines saved from this desk carry their pricing.
   lines: Array<Partial<Priced> & { line_id?: string; description: string; kind: Kind; quantity?: number; units?: number; part_number?: string; amount?: number }>;
 };
 
 const LABOR: Kind[] = ["body","mechanical","paint"];
+
+/** Saved fields, or year/make/model read from a photo estimate's "2017 Infiniti Q60" summary. */
+export function vehicleFromEstimate(saved?: Partial<Record<string, string>>) {
+  const base = {year:"",make:"",model:"",trim:"",vin:"",...(saved||{})};
+  const match = (saved?.summary||"").trim().match(/^(\d{4})\s+(\S+)\s+(.+)$/);
+  if (match && !base.year && !base.make && !base.model) {
+    base.year = match[1]; base.make = match[2]; base.model = match[3];
+  }
+  const { summary: _summary, ...vehicle } = base as typeof base & { summary?: string };
+  return vehicle;
+}
 const isPriced = (line: OpenEstimate["lines"][number]) => Boolean(line.price_source) && typeof line.unit_price === "number" && typeof line.units === "number";
 
 export function EstimateBuilder({ estimate }: { estimate?: OpenEstimate } = {}) {
   const jobs = useWorkStore((state) => state.jobs);
-  const [vehicle,setVehicle] = useState({year:"",make:"",model:"",trim:"",vin:"",...(estimate?.vehicle||{})});
+  const [vehicle,setVehicle] = useState(()=>vehicleFromEstimate(estimate?.vehicle));
   const [jobId,setJobId] = useState(estimate?.jobId||"");
   const [storageDays,setStorageDays] = useState(estimate?.storageDays||0);
   const [drafts,setDrafts] = useState<Draft[]>(estimate?.lines.length

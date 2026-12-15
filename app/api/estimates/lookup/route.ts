@@ -119,7 +119,9 @@ export async function POST(request: NextRequest) {
         documentation_fee: defaultRateCard.documentation_fee
       },
       human_review_required: true,
-      note: "Marketplace prices are active listings, not collision-industry estimates. Verify part fitment, condition, shipping, and price before using."
+      note: result.provider.startsWith("Reference price list")
+        ? "Reference prices were researched from the named retailers on the date shown and are for testing. Confirm the variant (for example sensors or adaptive lights), fitment and current price with the supplier before using."
+        : "Marketplace prices are active listings, not collision-industry estimates. Verify part fitment, condition, shipping, and price before using."
     });
   } catch (error) {
     const code = error instanceof Error ? error.message : "public_price_source_lookup_failed";
