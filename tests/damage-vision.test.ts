@@ -71,4 +71,12 @@ describe("damage photo review", () => {
     expect(result.notes).toMatch(/Couldn't load the photos/);
     expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
   });
+
+  it("says how many photos were left out of the review", async () => {
+    modelReplies(JSON.stringify({ lines: [], notes: "Front bumper damage visible." }));
+    const model = vi.mocked(fetch).getMockImplementation()!;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => String(url).includes("missing") ? new Response("", { status: 404 }) : model(url)));
+    const result = await suggestLinesFromPhotos(["https://photo/a.jpg", "https://photo/missing.jpg"], "");
+    expect(result.notes).toBe("Front bumper damage visible. 1 of 2 photos couldn't be included (too large or unavailable), so check those by eye.");
+  });
 });

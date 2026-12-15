@@ -87,6 +87,8 @@ export async function suggestLinesFromPhotos(imageUrls: string[], context: strin
   const { baseUrl, apiKey, model } = endpoint;
   const images = await inlineImages(imageUrls);
   if (!images.length) return { lines: [], notes: "Couldn't load the photos for AI review. Add lines manually.", model };
+  const skipped = imageUrls.length - images.length;
+  const skippedNote = skipped ? ` ${skipped} of ${imageUrls.length} photos couldn't be included (too large or unavailable), so check those by eye.` : "";
   try {
     const response = await fetch(baseUrl + "/chat/completions", {
       method: "POST",
@@ -119,7 +121,7 @@ export async function suggestLinesFromPhotos(imageUrls: string[], context: strin
       .slice(0, 40)
       .map((line) => toLine((line || {}) as Record<string, unknown>))
       .filter((line): line is SuggestedLine => line !== null);
-    return { lines, notes: String(parsed.notes || "").slice(0, 600), model };
+    return { lines, notes: (String(parsed.notes || "").slice(0, 600) + skippedNote).trim(), model };
   } catch {
     return { lines: [], notes: "AI photo review timed out or returned unreadable output. Add lines manually.", model };
   }
