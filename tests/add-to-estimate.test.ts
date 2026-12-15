@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { needsPrice, withPartNumber } from "@/components/estimate-builder";
+import { needsPrice, sourceLink, withPartNumber } from "@/components/estimate-builder";
 import { calculateEstimate, defaultRateCard } from "@/src/lib/estimate-pricing";
 
 describe("adding compared prices to an estimate", () => {
@@ -21,4 +21,13 @@ describe("adding compared prices to an estimate", () => {
       units: 1, unit_price: 488.73, taxable: true, price_source: "InfinitiPartsDeal.com", confidence: "medium" }], defaultRateCard, 0);
     expect(totals.lines[0]).toMatchObject({ part_number: "F3101-5CAAA", amount: 488.73 });
   });
+
+  it("links only valid web addresses and shows other references as text", () => {
+    expect(sourceLink("https://www.infinitipartsdeal.com/parts/x.html")).toEqual({ href: "https://www.infinitipartsdeal.com/parts/x.html", label: "www.infinitipartsdeal.com" });
+    expect(sourceLink("http://")).toBeNull();
+    expect(sourceLink("Quote #4471, page 2")).toBeNull();
+    expect(sourceLink("javascript:alert(1)")).toBeNull();
+    expect(sourceLink(null)).toBeNull();
+  });
 });
+

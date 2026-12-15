@@ -32,6 +32,14 @@ export function vehicleFromEstimate(saved?: Partial<Record<string, string>>) {
   return vehicle;
 }
 const money = (value:number) => "$"+value.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+// A web link for a source reference, or null when it is free text (a quote number, "page 3", a broken URL).
+export function sourceLink(reference?: string|null) {
+  if (!reference) return null;
+  try {
+    const url = new URL(reference);
+    return url.protocol==="http:"||url.protocol==="https:" ? { href:url.href, label:url.hostname } : null;
+  } catch { return null; }
+}
 export const needsPrice = (line:Pick<Priced,"kind"|"unit_price"|"price_source">) => !LABOR.includes(line.kind) && (!line.unit_price || line.price_source==="Price required");
 // The part number of the chosen candidate, so it travels with the line onto the estimate.
 export const withPartNumber = <T extends Pick<Priced,"candidates"|"selected_candidate_id"|"part_number">>(line:T):T => {
@@ -194,7 +202,7 @@ export function EstimateBuilder({ estimate }: { estimate?: OpenEstimate } = {}) 
     {priced.length>0&&<div className="comparison-list"><div className="comparison-heading"><strong>Price comparisons</strong><span>Pricing source: {model||"manual shop estimate"}</span></div>
       {priced.map((line)=><article className="comparison-card" key={line.line_id}><div className="comparison-line-title"><strong>{line.description}</strong><span className="pill">{line.confidence} confidence</span></div>
         <div className="comparison-price">{needsPrice(line)?"Price required":`${line.units} × ${money(line.unit_price)} = ${money(line.units*line.unit_price)}`}{line.part_number?` · Part # ${line.part_number}`:""}</div>
-        <div className="comparison-detail">{line.price_source} · {line.source_reference?<a href={line.source_reference} target="_blank" rel="noreferrer">{line.source_reference.startsWith("http")?new URL(line.source_reference).hostname:line.source_reference}</a>:"No source"} · {line.source_checked_at?new Date(line.source_checked_at).toLocaleDateString():"No date"}</div>
+        <div className="comparison-detail">{line.price_source} · {(()=>{ const link=sourceLink(line.source_reference); return link?<a href={link.href} target="_blank" rel="noreferrer">{link.label}</a>:(line.source_reference||"No source"); })()} · {line.source_checked_at?new Date(line.source_checked_at).toLocaleDateString():"No date"}</div>
         {!!line.candidates?.length&&<label className="candidate-picker">Select candidate<select value={line.selected_candidate_id||""} onChange={(e)=>choose(line.line_id,e.target.value)}><option value="">Choose match</option>{line.candidates.filter((c)=>c.is_compatible).map((c)=><option key={c.candidate_id} value={c.candidate_id}>{c.description} · {c.unit_price!==null?"$"+c.unit_price.toFixed(2):(c.labor_hours||0)+" hrs"} · {c.source} · {c.match_quality}</option>)}</select></label>}
       </article>)}
       <button className="button-primary" disabled={busy} onClick={()=>void addToEstimate()}><CheckCircle2 size={14}/>{estimate?"Add prices to estimate":"Use these prices"}</button>
