@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { aiEndpoint, aiStatus, samplingFor } from "@/src/lib/ai-config";
 
-const clear = ["LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL", "LLM_VISION_MODEL", "HF_TOKEN", "HF_BASE_URL", "HF_PRICE_MATCH_MODEL", "HF_VISION_MODEL", "HF_TRIAGE_MODEL"];
+const clear = ["LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL", "LLM_VISION_MODEL", "LLM_PRICE_MATCH_MODEL", "HF_TOKEN", "HF_BASE_URL", "HF_PRICE_MATCH_MODEL", "HF_VISION_MODEL", "HF_TRIAGE_MODEL"];
 afterEach(() => vi.unstubAllEnvs());
 function setEnv(values: Record<string, string>) {
   for (const key of clear) vi.stubEnv(key, "");
@@ -21,12 +21,12 @@ describe("AI configuration", () => {
     expect(aiEndpoint("vision")).toBeNull();
   });
 
-  it("lets LLM_* override photo review and incident summaries, but not price matching", () => {
+  it("lets LLM_* override photo review, incident summaries and price matching", () => {
     setEnv({ HF_TOKEN: "hf", HF_PRICE_MATCH_MODEL: "org/chat", HF_VISION_MODEL: "org/vision",
       LLM_BASE_URL: "https://api.example.com/v1/", LLM_API_KEY: "k", LLM_MODEL: "m", LLM_VISION_MODEL: "mv" });
     expect(aiEndpoint("vision")).toMatchObject({ baseUrl: "https://api.example.com/v1", model: "mv", provider: "custom" });
     expect(aiEndpoint("triage")).toMatchObject({ model: "m", provider: "custom" });
-    expect(aiEndpoint("price_match")).toMatchObject({ model: "org/chat", provider: "huggingface" });
+    expect(aiEndpoint("price_match")).toMatchObject({ model: "m", provider: "custom" });
   });
 
   it("reports status without exposing keys", () => {
@@ -49,6 +49,12 @@ describe("AI configuration", () => {
       LLM_BASE_URL: "https://api.anthropic.com/v1", LLM_API_KEY: "sk-ant", LLM_MODEL: "claude-sonnet-5-5", LLM_VISION_MODEL: "claude-sonnet-5-5" });
     expect(aiEndpoint("vision")).toMatchObject({ baseUrl: "https://api.anthropic.com/v1", model: "claude-sonnet-5-5", provider: "custom" });
     expect(aiEndpoint("triage")).toMatchObject({ model: "claude-sonnet-5-5", provider: "custom" });
-    expect(aiEndpoint("price_match")).toMatchObject({ provider: "huggingface" });
+    expect(aiEndpoint("price_match")).toMatchObject({ model: "claude-sonnet-5-5", provider: "custom" });
+  });
+
+  it("uses LLM_PRICE_MATCH_MODEL for price matching when set", () => {
+    setEnv({ LLM_BASE_URL: "https://generativelanguage.googleapis.com/v1beta/openai", LLM_API_KEY: "g", LLM_MODEL: "gemini-a", LLM_PRICE_MATCH_MODEL: "gemini-b" });
+    expect(aiEndpoint("price_match")).toMatchObject({ model: "gemini-b", provider: "custom" });
+    expect(aiEndpoint("triage")).toMatchObject({ model: "gemini-a" });
   });
 });

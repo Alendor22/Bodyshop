@@ -3,7 +3,8 @@
 // Every feature talks to an OpenAI-compatible /chat/completions endpoint. By default that is
 // the Hugging Face router the app already uses for price matching (HF_TOKEN + HF_BASE_URL),
 // with a model per feature. Setting LLM_BASE_URL + LLM_API_KEY overrides this for photo
-// review and incident summaries (for example to use Anthropic or OpenAI directly).
+// review, incident summaries and price matching (for example to use Gemini, Anthropic or
+// OpenAI directly).
 
 export type AiPurpose = "vision" | "triage" | "price_match";
 export type AiEndpoint = { baseUrl: string; apiKey: string; model: string; provider: "custom" | "huggingface" };
@@ -15,7 +16,7 @@ function modelFor(purpose: AiPurpose, provider: AiEndpoint["provider"]) {
   if (provider === "custom") {
     if (purpose === "vision") return env("LLM_VISION_MODEL") || env("LLM_MODEL");
     if (purpose === "triage") return env("LLM_MODEL");
-    return "";
+    return env("LLM_PRICE_MATCH_MODEL") || env("LLM_MODEL");
   }
   if (purpose === "vision") return env("HF_VISION_MODEL");
   if (purpose === "triage") return env("HF_TRIAGE_MODEL") || env("HF_PRICE_MATCH_MODEL");
@@ -24,7 +25,7 @@ function modelFor(purpose: AiPurpose, provider: AiEndpoint["provider"]) {
 
 /** The endpoint for a feature, or null when that feature's AI isn't configured. */
 export function aiEndpoint(purpose: AiPurpose): AiEndpoint | null {
-  if (purpose !== "price_match" && env("LLM_BASE_URL") && env("LLM_API_KEY")) {
+  if (env("LLM_BASE_URL") && env("LLM_API_KEY")) {
     const model = modelFor(purpose, "custom");
     if (model) return { baseUrl: env("LLM_BASE_URL").replace(/\/$/, ""), apiKey: env("LLM_API_KEY"), model, provider: "custom" };
   }
