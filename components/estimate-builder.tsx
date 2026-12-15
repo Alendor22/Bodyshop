@@ -7,7 +7,10 @@ type Kind = "body" | "mechanical" | "paint" | "part" | "material" | "fee";
 type Draft = { line_id:string; description:string; kind:Kind; quantity:number; part_number:string; shop_unit_price?:number; shop_price_reference:string; taxable:boolean };
 type Candidate = { candidate_id:string; description:string; part_number:string|null; unit_price:number|null; labor_hours:number|null; source:string; source_reference:string; checked_at:string; confidence:"high"|"medium"|"low"; match_quality:"exact"|"likely"|"weak"; is_compatible:boolean; available:boolean|null };
 type Priced = { line_id:string; description:string; kind:Kind; part_number?:string|null; units:number; unit_price:number; taxable:boolean; price_source:string; source_reference?:string|null; source_checked_at?:string|null; confidence:"high"|"medium"|"low"; selected_candidate_id?:string|null; candidates?:Candidate[]; selection_method?:"hf_model"|"deterministic"|"shop_rate_card"|"manual" };
-type Total = { subtotal:number; taxable_subtotal:number; storage:number; documentation:number; tax:number; total:number; needs_review:boolean; lines:Priced[] };
+type CategoryTotal = { subtotal:number; tax:number; total:number };
+type Total = { subtotal:number; taxable_subtotal:number; storage:number; documentation:number; tax:number; total:number; needs_review:boolean; lines:Priced[];
+  breakdown?: { parts:CategoryTotal; paint_materials:CategoryTotal; labor:CategoryTotal; fees:CategoryTotal } };
+const CATEGORY_LABELS: Array<["parts"|"paint_materials"|"labor"|"fees", string]> = [["parts","Parts"],["paint_materials","Paint & materials"],["labor","Labor"],["fees","Fees & storage"]];
 
 // An estimate opened from its own page (for example one created from damage photos).
 export type OpenEstimate = {
@@ -211,7 +214,14 @@ export function EstimateBuilder({ estimate }: { estimate?: OpenEstimate } = {}) 
       <button className="button-primary" disabled={busy||!hasLines} onClick={()=>void lookup()}><Search size={14}/>{busy?"Looking up…":"Compare prices"}</button>
       <button className="button-secondary" disabled={busy||!priced.length} onClick={()=>void calculate()}><Calculator size={14}/>Calculate</button>
       <button className="button-secondary" disabled={busy||!total} onClick={()=>void save()}><Save size={14}/>Save draft</button></div>
-    {total&&<div className="estimate-total-card"><div><span>Subtotal incl. fees</span><strong>{"$"+total.subtotal.toFixed(2)}</strong></div><div><span>Taxable subtotal</span><strong>{"$"+total.taxable_subtotal.toFixed(2)}</strong></div><div><span>Tax</span><strong>{"$"+total.tax.toFixed(2)}</strong></div><div className="estimate-grand-total"><span>Preliminary total</span><strong>{"$"+total.total.toFixed(2)}</strong></div>{total.needs_review&&<p>At least one line needs a sourced match or estimator review.</p>}</div>}
+    {total&&<div className="estimate-total-card">
+      {total.breakdown&&<table className="estimate-breakdown"><thead><tr><th></th><th>Amount</th><th>Tax</th><th>Total</th></tr></thead><tbody>
+        {CATEGORY_LABELS.map(([key,label])=>{ const row=total.breakdown![key]; return <tr key={key}><th scope="row">{label}</th><td>{money(row.subtotal)}</td><td>{money(row.tax)}</td><td>{money(row.total)}</td></tr>; })}
+      </tbody></table>}
+      <div><span>Subtotal (before tax)</span><strong>{money(total.subtotal)}</strong></div>
+      <div><span>Tax</span><strong>{money(total.tax)}</strong></div>
+      <div className="estimate-grand-total"><span>Total with tax</span><strong>{money(total.total)}</strong></div>
+      {total.needs_review&&<p>At least one line needs a sourced match or estimator review.</p>}</div>}
     {message&&<p className="estimate-message" role="status">{message}</p>}
     <p className="footer-note">Labor uses the supplied rate card. Enter part, material, and fee amounts from an estimate or supplier quote. eBay results are active listings only and require fitment and price review.</p>
   </section>;
