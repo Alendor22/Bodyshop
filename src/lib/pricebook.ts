@@ -97,11 +97,26 @@ const SUBCOMPONENT = /\b(bracket|reinforcement|absorber|impact\s*bar|armature|re
 // mention sensors, cameras or fog-light holes and still be the whole assembly.
 const TITLE_PIECE = /\b(bracket|reinforcement|absorber|impact\s*bar|armature|retainer|support|mount|molding|moulding|trim\s*strip|clip|bolt|bulb|lens\s*only|emblem|liner|garnish|insert|lower\s*grill(e)?|valance|seal|harness|wiring|cap|guide|spoiler|lip|cover\s*only|bezel|ballast|module)s?\b/;
 
+// Pieces sold on their own for a particular part ("headlight lens", "mirror glass", "door handle").
+const PART_PIECES: Record<string, RegExp> = {
+  headlight: /\b(lens|housing\s*only|bezel|tab|repair\s*kit|cover|bulb|ballast|projector|led\s*module|drl\s*module)\b/,
+  taillight: /\b(lens|housing\s*only|bulb|socket|repair\s*kit)\b/,
+  fog_light: /\b(bezel|cover|bulb|switch)\b/,
+  mirror: /\b(glass|cover|cap|signal|turn\s*lamp|motor|puddle|actuator)\b/,
+  door: /\b(handle|panel|lock|latch|hinge|glass|window|regulator|mirror|speaker|weatherstrip|seal|check|actuator|card)\b/,
+  hood: /\b(hinge|latch|strut|lift\s*support|cable|release|insulation|pad|seal|emblem|scoop)\b/,
+  fender: /\b(liner|flare|molding|emblem|vent|insulator)\b/,
+  grille: /\b(emblem|badge|camera|bracket|molding|trim)\b/,
+  bumper_cover: /\b(grill(e)?\s*(insert|only)|bracket|absorber|reinforcement|cover\s*cap|tow\s*hook|sensor\s*only)\b/,
+  quarter_panel: /\b(molding|vent|extension|liner)\b/
+};
+
 /** Does a listing title sell this whole part (not a piece of it, nor a different part)? */
 export function titleSellsPart(title: string, key: string) {
   const text = title.toLowerCase();
   const pattern = PART_KEYS.find(([name]) => name === key)?.[1];
   if (!pattern || !pattern.test(text) || TITLE_PIECE.test(text)) return false;
+  if (PART_PIECES[key]?.test(text.replace(/\b(w\/|with)\s+[a-z ]*?(hole|holes)\b/g, ""))) return false;
   if (key === "bumper_cover" && !/\b(bumper\s*cover|fascia|bumper)\b/.test(text.replace(/bumper\s*grill(e)?/g, ""))) return false;
   if (key === "grille" && /\bbumper\s*cover\b/.test(text)) return false;
   if (key === "headlight" && /\bfog\b/.test(text)) return false;
@@ -241,13 +256,23 @@ function yearsInTitle(title: string) {
   return ranges;
 }
 
+const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** A make or model as a whole word in a title: "Q60" or "Q 60"/"Q-60", but not inside "Q600"; "Fit" not in "Fits". */
+export function wordIn(text: string, name: string) {
+  const tokens = name.toLowerCase().trim().split(/[\s-]+/).filter(Boolean)
+    // Let a letter-digit boundary inside a token also be written with a space or hyphen ("Q60" ~ "Q 60").
+    .map((token) => token.split(/(?<=[a-z])(?=\d)|(?<=\d)(?=[a-z])/).map(escapeRegex).join("[\\s-]?"));
+  if (!tokens.length) return false;
+  return new RegExp("(?<![a-z0-9])" + tokens.join("[\\s-]*") + "(?![a-z0-9])").test(text.toLowerCase());
+}
+
 /** Does a marketplace title plausibly describe this exact part for this vehicle? Pure; tested. */
 export function titleFitsLine(title: string, vehicle: PriceLookupRequest["vehicle"], description: string) {
   const text = title.toLowerCase();
   if (!vehicle.year || !vehicle.make || !vehicle.model) return false;
-  if (!text.includes(vehicle.make.toLowerCase())) return false;
-  const model = vehicle.model.toLowerCase().replace(/\s+/g, "");
-  if (!text.replace(/\s+/g, "").includes(model)) return false;
+  if (!wordIn(text, vehicle.make)) return false;
+  if (!wordIn(text, vehicle.model)) return false;
   const years = yearsInTitle(title);
   if (!years.some(([from, to]) => vehicle.year! >= from && vehicle.year! <= to)) return false;
   const key = partKeyFor(description);
