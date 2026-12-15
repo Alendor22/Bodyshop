@@ -11,8 +11,10 @@ export async function GET() {
     .order("occurred_at", { ascending: false, nullsFirst: false })
     .limit(50);
   if (error) return NextResponse.json({ error: "incident_query_failed" }, { status: 502 });
-  // Feed refreshes every ~5 minutes; let the CDN serve repeat dashboard loads for a minute.
-  return NextResponse.json({ incidents: data || [], configured: true }, {
-    headers: { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=240" }
+  // Not cached: the dashboard's Refresh must show what was just pulled.
+  const lastPulled = (data || []).reduce<string | null>((latest, row) =>
+    row.last_seen_at && (!latest || row.last_seen_at > latest) ? row.last_seen_at : latest, null);
+  return NextResponse.json({ incidents: data || [], configured: true, last_pulled_at: lastPulled }, {
+    headers: { "Cache-Control": "no-store" }
   });
 }

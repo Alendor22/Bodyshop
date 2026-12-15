@@ -128,3 +128,7 @@ button:disabled { opacity: .6; cursor: progress; }
 .estimate-breakdown th[scope="row"], .estimate-breakdown thead th:first-child { text-align:left; white-space:normal; }
 .estimate-breakdown thead th { color:var(--muted); font-weight:600; font-size:12px; }
 .estimate-breakdown td:last-child { font-weight:700; }
+
+.spin { animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.updated-stamp { align-self:center; color:var(--muted); font-size:12px; white-space:nowrap; }
