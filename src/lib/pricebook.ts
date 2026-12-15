@@ -1,5 +1,6 @@
 import { aiEndpoint, samplingFor } from "@/src/lib/ai-config";
 import { z } from "zod";
+import { getSupabase } from "@/src/lib/supabase";
 import type { EstimateKind, PriceCandidate } from "@/src/lib/estimate-pricing";
 
 export type PriceLookupLine = {
@@ -45,9 +46,111 @@ type EbayItem = {
 
 let tokenCache: { value: string; expiresAt: number } | null = null;
 
-export function isPriceLookupConfigured() {
+function hasLivePriceSource() {
   return Boolean((process.env.PRICEBOOK_COMPARE_URL && process.env.PRICEBOOK_API_KEY) ||
     (process.env.EBAY_CLIENT_ID && process.env.EBAY_CLIENT_SECRET));
+}
+
+/** A live source, or the reference price list in Supabase as the testing fallback. */
+export function isPriceLookupConfigured() {
+  return hasLivePriceSource() || Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
+}
+
+export type ReferencePriceRow = {
+  id: string;
+  make: string;
+  model: string;
+  year_from: number;
+  year_to: number;
+  part_key: string;
+  side: "left" | "right" | null;
+  description: string;
+  part_number: string | null;
+  unit_price: number | string;
+  condition: string;
+  source: string;
+  source_reference: string;
+  checked_at: string;
+  notes: string | null;
+};
+
+// Order matters: the first matching phrase wins ("bumper cover" before "bumper").
+const PART_KEYS: Array<[string, RegExp]> = [
+  ["bumper_cover", /\b(bumper\s*cover|fascia|bumper)\b/],
+  ["headlight", /\b(head\s*light|head\s*lamp)s?\b/],
+  ["taillight", /\b(tail\s*light|tail\s*lamp)s?\b/],
+  ["fog_light", /\bfog\s*(light|lamp)s?\b/],
+  ["grille", /\bgrill(e)?\b/],
+  ["fender", /\bfender\b/],
+  ["hood", /\bhood\b/],
+  ["mirror", /\bmirror\b/],
+  ["quarter_panel", /\bquarter\s*panel\b/],
+  ["door", /\bdoor\b/]
+];
+
+export function partKeyFor(description: string) {
+  const text = description.toLowerCase();
+  return PART_KEYS.find(([, pattern]) => pattern.test(text))?.[0] || null;
+}
+
+export function sideFor(description: string): "left" | "right" | null {
+  const text = description.toLowerCase();
+  if (/\b(left|lh|driver)\b/.test(text)) return "left";
+  if (/\b(right|rh|passenger)\b/.test(text)) return "right";
+  return null;
+}
+
+const norm = (value?: string) => (value || "").trim().toLowerCase();
+
+/** Reference rows that fit the vehicle and line, as candidates. Pure, so it can be tested. */
+export function matchReferencePrices(input: PriceLookupRequest, rows: ReferencePriceRow[]): PriceCandidate[] {
+  const { year, make, model } = input.vehicle;
+  if (!year || !make || !model) return [];
+  return input.lines.flatMap((line) => {
+    if (line.kind !== "part") return [];
+    const key = partKeyFor(line.description);
+    if (!key) return [];
+    const side = sideFor(line.description);
+    const partNeedle = line.part_number ? normalizedPart(line.part_number) : "";
+    return rows.filter((row) =>
+      norm(row.make) === norm(make) && norm(row.model) === norm(model) &&
+      year >= row.year_from && year <= row.year_to && row.part_key === key &&
+      (!row.side || !side || row.side === side) &&
+      (!partNeedle || (row.part_number && normalizedPart(row.part_number) === partNeedle))
+    ).map((row) => {
+      const exact = Boolean(partNeedle);
+      return {
+        candidate_id: "ref:" + row.id,
+        line_id: line.line_id,
+        description: row.description + (row.part_number ? " · " + row.part_number : "") + (row.notes ? " (" + row.notes + ")" : ""),
+        part_number: row.part_number,
+        unit_price: Math.round(Number(row.unit_price) * 100) / 100,
+        labor_hours: null,
+        source: row.source,
+        source_reference: row.source_reference,
+        checked_at: new Date(row.checked_at).toISOString(),
+        confidence: exact ? "high" as const : "medium" as const,
+        match_quality: exact ? "exact" as const : "likely" as const,
+        is_compatible: true,
+        available: null
+      };
+    });
+  });
+}
+
+async function searchReferencePrices(input: PriceLookupRequest) {
+  const supabase = getSupabase();
+  if (!supabase) throw new Error("reference_prices_not_configured");
+  const { make, model } = input.vehicle;
+  if (!make || !model) return { provider: "Reference price list", candidates: [] as PriceCandidate[] };
+  const { data, error } = await supabase.from("reference_prices")
+    .select("id,make,model,year_from,year_to,part_key,side,description,part_number,unit_price,condition,source,source_reference,checked_at,notes")
+    .eq("active", true).ilike("make", make).ilike("model", model).limit(500);
+  if (error) throw new Error("reference_prices_lookup_failed");
+  return {
+    provider: "Reference price list · researched retailer prices (testing)",
+    candidates: matchReferencePrices(input, (data || []) as ReferencePriceRow[])
+  };
 }
 
 async function getEbayToken() {
@@ -164,7 +267,8 @@ export async function comparePricebook(input: PriceLookupRequest) {
     if (!parsed.success) throw new Error("pricebook_response_invalid");
     return { provider: parsed.data.provider, candidates: parsed.data.candidates as PriceCandidate[] };
   }
-  return searchEbay(input);
+  if (process.env.EBAY_CLIENT_ID && process.env.EBAY_CLIENT_SECRET) return searchEbay(input);
+  return searchReferencePrices(input);
 }
 
 function deterministicCandidate(candidates: PriceCandidate[]) {

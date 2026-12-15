@@ -43,3 +43,7 @@ NJ511 is a public roadway feed rather than a 911 dispatch feed and can be delaye
 Damage-photo review only suggests repair lines for the pricing desk; telephone answering, appointment booking, insurance claim document exchange, and customer/insurer-facing final estimates still need their separate integrations and review workflow. Photo estimates must not represent hidden damage or a final repair cost as confirmed.
 
 Use Node.js 20 or newer. `npm test` runs the routing, intake, photo-review, and pricing tests; CI also runs the type check and build.
+
+## Reference price list (testing)
+
+When neither a licensed pricebook (`PRICEBOOK_COMPARE_URL` + `PRICEBOOK_API_KEY`) nor eBay (`EBAY_CLIENT_ID` + `EBAY_CLIENT_SECRET`) is configured, part lines are priced from the `reference_prices` table in Supabase (migration 007). Each row is a price researched from a named retailer, with its URL and the date it was checked, matched by make, model, year range, part (bumper cover, headlight, fender, grille, ...) and side. Matches are marked "likely" and still need staff review; a line with a part number only matches that part number. Add or deactivate rows in Supabase; once a live source is configured it takes over.
