@@ -40,11 +40,13 @@ type WorkState = {
   incidents: Incident[];
   jobs: WorkOrder[];
   loading: boolean;
+  lastPulledAt: string | null;
+  refreshedAt: string | null;
   jobsLocked: boolean;
   estimateImport: EstimateImport | null;
   setActiveView: (view: View) => void;
   importEstimateLines: (payload: Omit<EstimateImport, "id">) => void;
-  loadWorkspace: () => Promise<void>;
+  loadWorkspace: (options?: { pullFeed?: boolean }) => Promise<void>;
 };
 
 export const useWorkStore = create<WorkState>((set) => ({
@@ -52,27 +54,33 @@ export const useWorkStore = create<WorkState>((set) => ({
   incidents: [],
   jobs: [],
   loading: false,
+  lastPulledAt: null,
+  refreshedAt: null,
   jobsLocked: false,
   estimateImport: null,
   setActiveView: (activeView) => set({ activeView }),
   importEstimateLines: (payload) => set({ estimateImport: { ...payload, id: Date.now() } }),
-  loadWorkspace: async () => {
+  loadWorkspace: async (options) => {
     set({ loading: true });
-    try {
-      const [incidentResponse, jobResponse] = await Promise.all([
-        fetch("/api/incidents", { cache: "no-store" }),
-        fetch("/api/jobs", { cache: "no-store" })
-      ]);
-      const incidentPayload = incidentResponse.ok ? await incidentResponse.json() : { incidents: [] };
-      const jobPayload = jobResponse.ok ? await jobResponse.json() : { jobs: [] };
-      set({
-        incidents: Array.isArray(incidentPayload.incidents) ? incidentPayload.incidents : [],
-        jobs: Array.isArray(jobPayload.jobs) ? jobPayload.jobs : [],
-        jobsLocked: !jobResponse.ok,
-        loading: false
+    const loadIncidents = async () => {
+      const response = await fetch("/api/incidents", { cache: "no-store" }).catch(() => null);
+      const payload = response?.ok ? await response.json() : null;
+      if (payload) set({
+        incidents: Array.isArray(payload.incidents) ? payload.incidents : [],
+        lastPulledAt: typeof payload.last_pulled_at === "string" ? payload.last_pulled_at : null
       });
-    } catch {
-      set({ loading: false });
-    }
+    };
+    const loadJobs = async () => {
+      const response = await fetch("/api/jobs", { cache: "no-store" }).catch(() => null);
+      const payload = response?.ok ? await response.json() : { jobs: [] };
+      set({ jobs: Array.isArray(payload.jobs) ? payload.jobs : [], jobsLocked: !response?.ok });
+    };
+    // Work orders and the stored incident list show straight away; the live NJ511 pull (staff only,
+    // skipped server-side if checked < 2 min ago) runs alongside and reloads incidents when done.
+    const pullFeed = options?.pullFeed
+      ? fetch("/api/incidents/refresh", { method: "POST", cache: "no-store" }).then((response) => response.ok ? loadIncidents() : undefined).catch(() => undefined)
+      : Promise.resolve();
+    await Promise.all([loadJobs(), loadIncidents(), pullFeed]);
+    set({ loading: false, refreshedAt: new Date().toISOString() });
   }
 }));

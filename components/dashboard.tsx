@@ -47,7 +47,9 @@ export function Dashboard({ clerkEnabled = false }: { clerkEnabled?: boolean }) 
   const jobs = useWorkStore((state) => state.jobs);
   const jobsLocked = useWorkStore((state) => state.jobsLocked);
   const loadWorkspace = useWorkStore((state) => state.loadWorkspace);
-  useEffect(() => { void loadWorkspace(); }, [loadWorkspace]);
+  const loading = useWorkStore((state) => state.loading);
+  const lastPulledAt = useWorkStore((state) => state.lastPulledAt);
+  useEffect(() => { void loadWorkspace({ pullFeed: true }); }, [loadWorkspace]);
 
   const openJobs = jobs.filter((job) => !["completed", "cancelled"].includes(job.status)).length;
   const pendingReview = jobs.filter((job) => ["hub_queue", "new", "pending_partner_acceptance"].includes(job.status)).length;
@@ -71,7 +73,8 @@ export function Dashboard({ clerkEnabled = false }: { clerkEnabled?: boolean }) 
         <header className="topbar">
           <div><div className="eyebrow">Precise Line 1 Auto Body · Newark, NJ</div><h1>{navigation.find((item) => item.id === activeView)?.label}</h1></div>
           <div className="top-actions">
-            <button className="button-secondary" onClick={() => void loadWorkspace()}><RefreshCw size={14} />Refresh</button>
+            <button className="button-secondary" disabled={loading} onClick={() => void loadWorkspace({ pullFeed: true })}><RefreshCw size={14} className={loading ? "spin" : undefined} />{loading ? "Refreshing…" : "Refresh"}</button>
+            {lastPulledAt && <span className="updated-stamp">NJ511 checked {new Date(lastPulledAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>}
             <a className="button-secondary" href="/request" target="_blank" rel="noreferrer"><ExternalLink size={14} />Customer request page</a>
             <a className="button-secondary" href="/api/health">System status</a>
             {clerkEnabled && <>
