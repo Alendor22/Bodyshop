@@ -36,7 +36,7 @@ Precise Line 1 Auto Body, 57 Malvern Street, Newark, NJ 07105. Body labor $50/ho
 4. Add INCIDENT_INGEST_SECRET in Vercel and the matching INCIDENT_INGEST_SECRET as a GitHub Actions secret (the workflow already targets https://bodyshop-mu.vercel.app/api/incidents/ingest; set a repository variable INCIDENT_INGEST_URL only to change it).
 5. Add cooperative member shops to Supabase with services, ZIP coverage, capacity, and contact details.
 6. Confirm paint rate and fee taxability. Add eBay developer credentials only if public marketplace comparisons are wanted.
-7. Optionally set LLM_VISION_MODEL (falls back to LLM_MODEL) for damage-photo review.
+7. Optionally set LLM_VISION_MODEL (falls back to LLM_MODEL) for damage-photo review, and LLM_PRICE_MATCH_MODEL (falls back to LLM_MODEL) for price matching. When LLM_BASE_URL and LLM_API_KEY are set, all three AI features use that provider instead of Hugging Face.
 
 NJ511 is a public roadway feed rather than a 911 dispatch feed and can be delayed or omit local roads. A traffic alert never creates a repair job. Customer consent is required before sharing a vehicle request through the cooperative. A partner assignment is not a tow dispatch.
 
