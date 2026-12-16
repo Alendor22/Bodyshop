@@ -60,7 +60,7 @@ export function VinIntake({ vin, onVinChange, onDecoded }: {
     }
   }
   return <div className="wide-field">
-    <label>VIN<input value={vin} disabled={busy} onChange={e => onVinChange(e.target.value.toUpperCase().replace(/\\s/g, ""))}
+    <label>VIN<input value={vin} disabled={busy} onChange={e => onVinChange(e.target.value.toUpperCase().replace(/\s/g, ""))}
       maxLength={17} placeholder="Enter 17-character VIN" /></label>
     <div className="top-actions">
       <button type="button" className="button-secondary" disabled={busy || vin.length !== 17} onClick={() => void run()}>Decode VIN</button>
