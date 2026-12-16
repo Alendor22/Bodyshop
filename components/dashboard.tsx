@@ -98,7 +98,8 @@ export function Dashboard({ clerkEnabled = false }: { clerkEnabled?: boolean }) 
               return <article className="incident-card" key={item.source_event_id}>
                 <div className="incident-icon"><AlertTriangle size={16} /></div>
                 <div><div className="incident-name">{item.title}</div><div className="incident-description">{item.ai_summary || item.description}</div>
-                  <div className="incident-meta">{item.distance_miles === null ? "Distance unavailable" : item.distance_miles.toFixed(1) + " mi from 07105"}{" · "}{item.occurred_at ? new Date(item.occurred_at).toLocaleString() : "Time not provided"}</div></div>
+                  <div className="incident-meta">{item.distance_miles === null ? "Distance unavailable" : item.distance_miles.toFixed(1) + " mi from 07105"}{" · "}{item.occurred_at ? new Date(item.occurred_at).toLocaleString() : "Time not provided"}</div>
+                  <a className="button-secondary compact" href={`/request?incident=${encodeURIComponent(item.source_event_id)}`} target="_blank" rel="noreferrer">Open referral form <ExternalLink size={13} /></a></div>
                 <span className={"pill " + (collision ? "collision" : "review")}>{collision ? "Possible collision" : "Review"}</span>
               </article>;
             })}</div> : <div className="empty-state"><strong>No nearby incidents loaded</strong>Configure Supabase and the scheduled NJ511 polling workflow to populate this queue.</div>}
@@ -108,7 +109,7 @@ export function Dashboard({ clerkEnabled = false }: { clerkEnabled?: boolean }) 
             <div className="panel-header"><div><h2 className="panel-title">Work queue</h2><p className="panel-subtitle">Hub intake, partner assignments, and repair status</p></div><span className="pill">{jobs.length} records</span></div>
             {jobsLocked ? <div className="empty-state"><strong>Staff sign-in required</strong>Sign in with an allowlisted staff account to see work orders and estimates.<div className="top-actions" style={{ marginTop: 10 }}><a className="button-primary" href="/sign-in?redirect_url=/">Sign in</a></div></div>
               : jobs.length ? <div className="queue-list">{jobs.slice(0, 8).map((job) => <div className="queue-row" key={job.id}>
-                <div><div className="queue-name">{job.customer_name} · {job.vehicle_summary}</div><div className="queue-details">{job.service_type} · {job.assigned_shop_name || "Hub review"} · {new Date(job.created_at).toLocaleDateString()}</div></div>
+                <div><div className="queue-name">{job.customer_name} · {job.vehicle_summary}</div><div className="queue-details">{job.source_incident_id && <span>Incident referral · </span>}{job.service_type} · {job.assigned_shop_name || "Hub review"} · {new Date(job.created_at).toLocaleDateString()}</div></div>
                 <div className="queue-actions">
                   <span className={"pill " + (job.status === "hub_queue" ? "review" : "")}>{job.status.replaceAll("_", " ")}</span>
                   <EstimateAction jobId={job.id} estimateId={job.estimate_id || null} photoCount={job.photo_count || 0} />
