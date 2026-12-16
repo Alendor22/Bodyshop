@@ -12,6 +12,7 @@ const INTAKE_LIMIT = Number(process.env.INTAKE_LIMIT_PER_PHONE || 3);
 const INTAKE_WINDOW_MINUTES = Number(process.env.INTAKE_WINDOW_MINUTES || 60);
 
 const jobInput = z.object({
+  incident_id: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   customer_name: z.string().trim().min(1).max(120),
   phone: z.string().trim().min(7).max(30).regex(/^[\d\s()+.-]+$/),
   vehicle_summary: z.string().trim().min(3).max(180),
@@ -33,7 +34,7 @@ export async function GET() {
   const supabase = getSupabase();
   if (!supabase) return NextResponse.json({ error: "database_not_configured" }, { status: 503 });
   const { data, error } = await supabase.from("jobs")
-    .select("id,customer_name,vehicle_summary,service_type,status,assigned_shop_name,created_at,estimates(id,created_at),job_photos(count)")
+    .select("id,source_incident_id,customer_name,vehicle_summary,service_type,status,assigned_shop_name,created_at,estimates(id,created_at),job_photos(count)")
     .order("created_at", { ascending: false }).limit(100);
   if (error) return NextResponse.json({ error: "job_query_failed" }, { status: 502 });
   // Flatten: latest estimate id and photo count per work order.
@@ -54,6 +55,13 @@ export async function POST(request: NextRequest) {
   const input = parsed.data;
   const phone = normalizePhone(input.phone);
   if (phone.length < 7) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+
+  if (input.incident_id) {
+    const { data: incident, error: incidentError } = await supabase.from("traffic_incidents")
+      .select("source_event_id").eq("source_event_id", input.incident_id).maybeSingle();
+    if (incidentError) return NextResponse.json({ error: "incident_lookup_failed" }, { status: 502 });
+    if (!incident) return NextResponse.json({ error: "incident_not_found" }, { status: 400 });
+  }
 
   const since = new Date(Date.now() - INTAKE_WINDOW_MINUTES * 60_000).toISOString();
   const [recent, shopsResult] = await Promise.all([
@@ -81,6 +89,7 @@ export async function POST(request: NextRequest) {
 
   // open_jobs on cooperative_shops is kept in sync by a database trigger (migration 002).
   const { data: job, error } = await supabase.from("jobs").insert({
+    source_incident_id: input.incident_id || null,
     customer_name: input.customer_name,
     phone,
     vehicle_summary: input.vehicle_summary,
