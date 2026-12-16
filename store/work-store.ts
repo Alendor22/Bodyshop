@@ -15,6 +15,7 @@ export type Incident = {
 
 export type WorkOrder = {
   id: string;
+  source_incident_id?: string | null;
   customer_name: string;
   vehicle_summary: string;
   service_type: string;
