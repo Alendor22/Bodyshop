@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { Calculator, CheckCircle2, Plus, Save, Search, Trash2 } from "lucide-react";
+import { VinIntake } from "@/components/vin-intake";
 import { useWorkStore } from "@/store/work-store";
 
 type Kind = "body" | "mechanical" | "paint" | "part" | "material" | "fee";
@@ -192,7 +193,8 @@ export function EstimateBuilder({ estimate }: { estimate?: OpenEstimate } = {}) 
       <label>Make<input value={vehicle.make} onChange={(e)=>setVehicle({...vehicle,make:e.target.value})} placeholder="Hyundai"/></label>
       <label>Model<input value={vehicle.model} onChange={(e)=>setVehicle({...vehicle,model:e.target.value})} placeholder="Tucson"/></label>
       <label>Trim<input value={vehicle.trim} onChange={(e)=>setVehicle({...vehicle,trim:e.target.value})} placeholder="SEL"/></label>
-      <label className="wide-field">VIN<input value={vehicle.vin} onChange={(e)=>setVehicle({...vehicle,vin:e.target.value})} placeholder="Optional, for fitment"/></label>
+      <VinIntake vin={vehicle.vin} onVinChange={(vin)=>{setVehicle(current=>({...current,vin}));setPriced([]);setTotal(null);}}
+        onDecoded={({vin,year,make,model,trim})=>{setVehicle(current=>({...current,vin,year,make,model,trim}));setPriced([]);setTotal(null);}} />
       <label className="wide-field">Work order<select value={jobId} onChange={(e)=>setJobId(e.target.value)}><option value="">Standalone estimate</option>{jobs.map((job)=><option key={job.id} value={job.id}>{job.customer_name} · {job.vehicle_summary}</option>)}</select></label>
     </div>
     <div className="estimate-lines">{drafts.map((line)=><div className="estimate-line-editor" key={line.line_id}>
