@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
     if (!row || !row.Make || !row.Model || !row.ModelYear)
       return NextResponse.json({ error: "NHTSA could not identify this vehicle. Check the VIN and enter details manually if needed." }, { status: 422 });
     return NextResponse.json({
-      vin: parsed.data, year: row.ModelYear, make: row.Make, model: row.Model, trim: row.Trim || "",
+      vin: parsed.data.vin, year: row.ModelYear, make: row.Make, model: row.Model, trim: row.Trim || "",
       warning: row.ErrorCode && row.ErrorCode !== "0" ? row.ErrorText || "NHTSA reported a decoding warning. Verify the VIN." : null
     });
   } catch {
