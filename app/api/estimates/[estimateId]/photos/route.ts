@@ -73,7 +73,7 @@ export async function PATCH(request: NextRequest, context: Context) {
     ai_notes: a.review?.ai_notes || "", ai_model: a.review?.ai_model || "none"
   }).select("id").single();
   if (review.error || !review.data) return NextResponse.json({ error: "Could not save photo review." }, { status: 502 });
-  let update = a.db.from("estimates").update({ photo_review_id: review.data.id, updated_at: new Date().toISOString() }).eq("id", a.estimateId);
+  let update = a.db.from("estimates").update({ photo_review_id: review.data.id }).eq("id", a.estimateId);
   update = a.estimate.photo_review_id ? update.eq("photo_review_id", a.estimate.photo_review_id) : update.is("photo_review_id", null);
   const result = await update.select("id").maybeSingle();
   if (result.error || !result.data) {
