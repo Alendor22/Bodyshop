@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Camera, RefreshCw, Sparkles } from "lucide-react";
+import { AddEstimatePhotos } from "@/components/add-estimate-photos";
 import { EstimateBuilder, type OpenEstimate } from "@/components/estimate-builder";
 import { useWorkStore } from "@/store/work-store";
 
@@ -85,6 +86,7 @@ export function EstimatePage({ estimateId }: { estimateId: string }) {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={url} alt={`Damage photo ${index + 1}`} />
           </a>))}</div> : <p className="estimate-message">No photos on this estimate.</p>}
+        <AddEstimatePhotos estimateId={estimateId} count={photos.length} onAdded={load} />
         <div className="notice" style={{ marginTop: 12 }}><Sparkles size={12} /> {aiOff
           ? "AI damage review isn't switched on yet (no vision model configured), so no repair lines were suggested. Add the lines below from the photos."
           : ai_notes || `AI suggested ${estimate.lines.length} repair line${estimate.lines.length === 1 ? "" : "s"}. Check each against the photos.`}</div>
