@@ -77,7 +77,8 @@ export async function POST(request: NextRequest) {
       const candidateId = selection.selected[draft.line_id];
       const candidate = candidateId ? candidatesById.get(candidateId) : undefined;
       const isLabor = ["body", "mechanical", "paint"].includes(draft.kind);
-      const hasValidProviderValue = candidate && candidate.is_compatible && candidate.match_quality !== "weak" &&
+      const manualShopPrice = !isLabor && typeof draft.shop_unit_price === "number" && Boolean(draft.shop_price_reference?.trim());
+      const hasValidProviderValue = !manualShopPrice && candidate && candidate.is_compatible && candidate.match_quality !== "weak" &&
         (isLabor ? candidate.labor_hours !== null && candidate.labor_hours !== undefined
           : candidate.unit_price !== null && candidate.unit_price !== undefined);
       const manualShopPrice = !isLabor && typeof draft.shop_unit_price === "number";
