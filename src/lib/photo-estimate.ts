@@ -59,7 +59,7 @@ export async function createPhotoEstimate(
     }
   }
 
-  const photos = await signPhotoUrls(supabase, paths.slice(0, 12));
+  const photos = await signPhotoUrls(supabase, (input.rerun ? paths.slice(-12) : paths.slice(0, 12)));
   const vision = await suggestLinesFromPhotos(photos, context);
   const now = new Date().toISOString();
 
