@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { StaffAccessNotice } from "@/components/staff-access-notice";
+import { SavedEstimates } from "@/components/saved-estimates";
 import { EstimateBuilder } from "@/components/estimate-builder";
 import { PhotoReview } from "@/components/photo-review";
 import { Activity, AlertTriangle, BriefcaseBusiness, Building2, Calculator, Camera, Clock3, ExternalLink, FileText, ClipboardList, MapPinned, RefreshCw, ShieldCheck } from "lucide-react";
@@ -106,7 +108,7 @@ export function Dashboard({ clerkEnabled = false }: { clerkEnabled?: boolean }) 
           </section>}
           {jobView && <section className="panel">
             <div className="panel-header"><div><h2 className="panel-title">Work queue</h2><p className="panel-subtitle">Hub intake, partner assignments, and repair status</p></div><span className="pill">{jobs.length} records</span></div>
-            {jobsLocked ? <div className="empty-state"><strong>Staff sign-in required</strong>Sign in with an allowlisted staff account to see work orders and estimates.<div className="top-actions" style={{ marginTop: 10 }}><a className="button-primary" href="/sign-in?redirect_url=/">Sign in</a></div></div>
+            {jobsLocked ? <StaffAccessNotice />
               : jobs.length ? <div className="queue-list">{jobs.slice(0, 8).map((job) => <div className="queue-row" key={job.id}>
                 <div><div className="queue-name">{job.customer_name} · {job.vehicle_summary}</div><div className="queue-details">{job.service_type} · {job.assigned_shop_name || "Hub review"} · {new Date(job.created_at).toLocaleDateString()}</div></div>
                 <div className="queue-actions">
@@ -117,9 +119,10 @@ export function Dashboard({ clerkEnabled = false }: { clerkEnabled?: boolean }) 
               : <div className="empty-state"><strong>No work orders yet</strong>Authorized customer requests enter the hub and are matched against cooperative-shop services and capacity.</div>}
           </section>}
         </div>
-        {activeView === "estimates" && (jobsLocked
-          ? <section className="panel" style={{ marginTop: 16 }}><div className="empty-state"><strong>Staff sign-in required</strong>Sign in with an allowlisted staff account to create and price estimates.<div className="top-actions" style={{ marginTop: 10 }}><a className="button-primary" href="/sign-in?redirect_url=/">Sign in</a></div></div></section>
-          : <><PhotoReview /><EstimateBuilder /></>)}
+        {activeView === "estimates" && <>
+          <SavedEstimates />
+          {jobsLocked ? <StaffAccessNotice /> : <><PhotoReview /><EstimateBuilder /></>}
+        </>}
         {activeView === "cooperative" && <section className="panel" style={{ marginTop: 16 }}>
           <div className="panel-header"><div><h2 className="panel-title">Cooperative routing</h2><p className="panel-subtitle">Service type, covered ZIP codes, current capacity, and priority determine the first match.</p></div><span className="pill">Hub + partners</span></div>
           <div className="empty-state"><strong>Partner directory is ready for setup</strong>Add member shops, approved services, coverage ZIP codes, capacity, contact, and assignment terms to the cooperative shop table.</div>
