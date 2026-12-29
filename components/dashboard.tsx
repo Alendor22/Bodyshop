@@ -119,9 +119,10 @@ export function Dashboard({ clerkEnabled = false }: { clerkEnabled?: boolean }) 
               : <div className="empty-state"><strong>No work orders yet</strong>Authorized customer requests enter the hub and are matched against cooperative-shop services and capacity.</div>}
           </section>}
         </div>
-        {activeView === "estimates" && (jobsLocked
-          ? <section className="panel" style={{ marginTop: 16 }}><StaffAccessNotice /></section>
-          : <><SavedEstimates /><PhotoReview /><EstimateBuilder /></>)}
+        {activeView === "estimates" && <>
+          <SavedEstimates />
+          {jobsLocked ? <StaffAccessNotice /> : <><PhotoReview /><EstimateBuilder /></>}
+        </>}
         {activeView === "cooperative" && <section className="panel" style={{ marginTop: 16 }}>
           <div className="panel-header"><div><h2 className="panel-title">Cooperative routing</h2><p className="panel-subtitle">Service type, covered ZIP codes, current capacity, and priority determine the first match.</p></div><span className="pill">Hub + partners</span></div>
           <div className="empty-state"><strong>Partner directory is ready for setup</strong>Add member shops, approved services, coverage ZIP codes, capacity, contact, and assignment terms to the cooperative shop table.</div>
