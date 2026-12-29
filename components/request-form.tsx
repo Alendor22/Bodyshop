@@ -7,7 +7,7 @@ import { PhotoPicker } from "@/components/photo-picker";
 
 type Stage = "form" | "sending" | "uploading" | "done";
 
-export function RequestForm() {
+export function RequestForm({ incidentId }: { incidentId?: string }) {
   const [stage, setStage] = useState<Stage>("form");
   const [photos, setPhotos] = useState<File[]>([]);
   const [progress, setProgress] = useState("");
@@ -25,6 +25,7 @@ export function RequestForm() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        incident_id: incidentId,
         customer_name: form.get("customer_name"),
         phone: form.get("phone"),
         vehicle_summary: form.get("vehicle_summary"),
@@ -69,6 +70,7 @@ export function RequestForm() {
   const busy = stage !== "form";
   return (
     <form className="form-grid" onSubmit={submit}>
+      {incidentId && <p className="field-hint span-2">This request includes an incident reference. You can describe what happened below.</p>}
       <label>Full name<input name="customer_name" required maxLength={120} autoComplete="name" /></label>
       <label>Phone<input name="phone" required inputMode="tel" autoComplete="tel" minLength={7} maxLength={30} /></label>
       <label className="span-2">Vehicle (year, make, model)<input name="vehicle_summary" required minLength={3} maxLength={180} placeholder="2019 Honda Accord" /></label>

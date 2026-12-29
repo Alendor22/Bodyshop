@@ -20,6 +20,10 @@ The optional Hugging Face model can choose only from returned compatible source 
 - Staff open **Estimates → Start an estimate from photos** and pick a work order (its customer photos are included automatically), add shop photos if needed, and run the review. A vision model (LLM_VISION_MODEL, or LLM_MODEL if unset) suggests repair lines and hours or quantities. It never suggests prices. Uploading takes staff straight to the new estimate's page (`/estimates/<id>`) with the photos, the suggested lines, and the pricing desk, where the licensed pricebook sources every price.
 - Browsers resize photos to about 1800px JPEG and upload directly to the private `damage-photos` Supabase Storage bucket through short-lived signed URLs. Photos never pass through a Vercel function and its request-size limit. Customers cannot trigger the AI review.
 
+## Incident referrals
+
+Staff can open a referral form from an incident card and share it with a customer who wants service. The customer supplies their own details and explicitly consents to cooperative sharing. Submitting the form validates the incident reference and links it to the work order. The existing router selects an active partner by service, ZIP and capacity or retains the job at the hub. Feed entries never create jobs or initiate contact. Apply migration 008 before deploying this workflow.
+
 ## Cooperative routing
 
 New jobs go to the partner that offers the service, covers the pickup ZIP, and has capacity left, choosing the lowest utilization, then the highest priority, then by name. If no partner matches, the job stays in the hub queue. A database trigger (migration 003) keeps each shop's open_jobs count in sync as jobs are created, reassigned, completed, or cancelled.
@@ -30,7 +34,7 @@ Precise Line 1 Auto Body, 57 Malvern Street, Newark, NJ 07105. Body labor $50/ho
 
 ## Remaining setup
 
-1. Create Supabase and run migrations 001 through 006 in order (004 creates the private damage-photos bucket; 005 links estimates to their photos; 006 allows one automatic estimate per work order).
+1. Create Supabase and run all migrations in order (004 creates the private damage-photos bucket; 005 links estimates to their photos; 006 allows one automatic estimate per work order).
 2. Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to Vercel.
 3. Configure Clerk; add the publishable key, secret key, and staff IDs to Vercel.
 4. Add INCIDENT_INGEST_SECRET in Vercel and the matching INCIDENT_INGEST_SECRET as a GitHub Actions secret (the workflow already targets https://bodyshop-mu.vercel.app/api/incidents/ingest; set a repository variable INCIDENT_INGEST_URL only to change it).
