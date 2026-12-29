@@ -68,7 +68,7 @@ export async function PATCH(request: NextRequest, context: Context) {
   if (present.length !== added.length) return NextResponse.json({ error: "Some photos have not finished uploading." }, { status: 409 });
   // Copy the review so other estimates sharing it keep their original photos.
   const review = await a.db.from("photo_reviews").insert({
-    job_id: a.estimate.job_id, created_by: a.staffId, status: "pending",
+    job_id: a.estimate.job_id, created_by: a.staffId, status: "uploading",
     photo_paths: [...a.paths, ...added], suggested_lines: a.review?.suggested_lines || [],
     ai_notes: a.review?.ai_notes || "", ai_model: a.review?.ai_model || "none"
   }).select("id").single();
