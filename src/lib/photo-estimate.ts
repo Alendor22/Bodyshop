@@ -46,7 +46,7 @@ export async function createPhotoEstimate(
     rerun?: boolean;
   }
 ): Promise<PhotoEstimateResult> {
-  const paths = (await presentPhotoPaths(supabase, input.photoPaths)).slice(0, 12);
+  const paths = (await presentPhotoPaths(supabase, input.photoPaths)).slice(0, input.rerun ? 24 : 12);
   if (!paths.length) throw new Error("no_photos_uploaded");
 
   let context = "";
@@ -59,7 +59,7 @@ export async function createPhotoEstimate(
     }
   }
 
-  const photos = await signPhotoUrls(supabase, paths);
+  const photos = await signPhotoUrls(supabase, (input.rerun ? paths.slice(-12) : paths.slice(0, 12)));
   const vision = await suggestLinesFromPhotos(photos, context);
   const now = new Date().toISOString();
 
