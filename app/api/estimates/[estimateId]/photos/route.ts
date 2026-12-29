@@ -17,31 +17,31 @@ const filesSchema = z.object({ files: z.array(z.object({
 
 async function access(context: Context) {
   const staffId = await requireStaff();
-  if (!staffId) return { response: NextResponse.json({ error: "Staff access required." }, { status: 403 }) };
+  if (!staffId) return { ok: false as const, response: NextResponse.json({ error: "Staff access required." }, { status: 403 }) };
   const { estimateId } = await context.params;
-  if (!idSchema.safeParse(estimateId).success) return { response: NextResponse.json({ error: "Invalid estimate." }, { status: 400 }) };
+  if (!idSchema.safeParse(estimateId).success) return { ok: false as const, response: NextResponse.json({ error: "Invalid estimate." }, { status: 400 }) };
   const db = getSupabase();
-  if (!db) return { response: NextResponse.json({ error: "Database is not configured." }, { status: 503 }) };
+  if (!db) return { ok: false as const, response: NextResponse.json({ error: "Database is not configured." }, { status: 503 }) };
   const { data: estimate, error } = await db.from("estimates").select("id,job_id,photo_review_id,updated_at")
     .eq("id", estimateId).maybeSingle();
-  if (error) return { response: NextResponse.json({ error: "Could not load estimate." }, { status: 502 }) };
-  if (!estimate) return { response: NextResponse.json({ error: "Estimate not found." }, { status: 404 }) };
+  if (error) return { ok: false as const, response: NextResponse.json({ error: "Could not load estimate." }, { status: 502 }) };
+  if (!estimate) return { ok: false as const, response: NextResponse.json({ error: "Estimate not found." }, { status: 404 }) };
   const review = estimate.photo_review_id
     ? await db.from("photo_reviews").select("photo_paths,ai_notes,ai_model,suggested_lines").eq("id", estimate.photo_review_id).maybeSingle()
     : { data: null, error: null };
-  if (review.error) return { response: NextResponse.json({ error: "Could not load photo review." }, { status: 502 }) };
+  if (review.error) return { ok: false as const, response: NextResponse.json({ error: "Could not load photo review." }, { status: 502 }) };
   let paths = (review.data?.photo_paths as string[]) || [];
   if (!paths.length && estimate.job_id) {
     const job = await db.from("job_photos").select("path").eq("job_id", estimate.job_id).order("created_at");
-    if (job.error) return { response: NextResponse.json({ error: "Could not load work order photos." }, { status: 502 }) };
+    if (job.error) return { ok: false as const, response: NextResponse.json({ error: "Could not load work order photos." }, { status: 502 }) };
     paths = (job.data || []).map(row => row.path as string);
   }
-  return { staffId, estimateId, estimate, db, review: review.data, paths };
+  return { ok: true as const, staffId, estimateId, estimate, db, review: review.data, paths };
 }
 
 export async function POST(request: NextRequest, context: Context) {
   const a = await access(context);
-  if ("response" in a) return a.response;
+  if (!a.ok) return a.response;
   const parsed = filesSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Choose up to 8 supported photos, each under 10 MB." }, { status: 400 });
   if (a.paths.length + parsed.data.files.length > MAX_ESTIMATE_PHOTOS)
@@ -55,7 +55,7 @@ export async function POST(request: NextRequest, context: Context) {
 
 export async function PATCH(request: NextRequest, context: Context) {
   const a = await access(context);
-  if ("response" in a) return a.response;
+  if (!a.ok) return a.response;
   const parsed = z.object({ paths: z.array(z.string().max(250)).min(1).max(MAX_PHOTOS) }).safeParse(await request.json().catch(() => null));
   if (!parsed.success || parsed.data.paths.some(path => !path.startsWith(`estimates/${a.estimateId}/`) ||
     !/^estimates\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp|heic|heif)$/.test(path)))
