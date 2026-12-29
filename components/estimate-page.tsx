@@ -93,6 +93,7 @@ export function EstimatePage({ estimateId }: { estimateId: string }) {
         {photos.length > 0 && <div className="estimate-actions">
           <button className="button-primary" type="button" onClick={() => void runReview()} disabled={reviewing}>
             <RefreshCw size={14} />{reviewing ? "Reviewing photos…" : "Run AI review"}</button>
+          {photos.length > 12 && <p className="estimate-message">AI review uses the 12 most recently added photos. All photos remain available for manual review.</p>}
           {reviewMessage && <p className="estimate-message" role="status">{reviewMessage}</p>}
         </div>}
       </section>
