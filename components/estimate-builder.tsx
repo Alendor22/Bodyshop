@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { Calculator, CheckCircle2, Plus, Save, Search, Trash2 } from "lucide-react";
+import { isPartSourceLine, partSourceLinks } from "@/src/lib/part-source-links";
 import { VinIntake } from "@/components/vin-intake";
 import { useWorkStore } from "@/store/work-store";
 
@@ -50,6 +51,13 @@ export const withPartNumber = <T extends Pick<Priced,"candidates"|"selected_cand
   const chosen = line.candidates?.find((c)=>c.candidate_id===line.selected_candidate_id);
   return chosen?.part_number ? { ...line, part_number: chosen.part_number } : line;
 };
+function PartSources({ vehicle, description, partNumber }: { vehicle: { year?: string; make?: string; model?: string; trim?: string }; description: string; partNumber?: string }) {
+  const links = partSourceLinks(vehicle, description, partNumber);
+  return <div className="comparison-detail" style={{ display: "flex", gap: 12, flexWrap: "wrap", margin: "8px 0" }}>
+    <a href={links.ebay} target="_blank" rel="noopener noreferrer">Search eBay</a>
+    <a href={links.recycler} target="_blank" rel="noopener noreferrer">Car-Part.com · junkyards</a>
+  </div>;
+}
 const isPriced = (line: OpenEstimate["lines"][number]) => Boolean(line.price_source) && typeof line.unit_price === "number" && typeof line.units === "number";
 
 export function EstimateBuilder({ estimate }: { estimate?: OpenEstimate } = {}) {
@@ -197,18 +205,29 @@ export function EstimateBuilder({ estimate }: { estimate?: OpenEstimate } = {}) 
         onDecoded={({vin,year,make,model,trim})=>{setVehicle(current=>({...current,vin,year,make,model,trim}));setPriced([]);setTotal(null);}} />
       <label className="wide-field">Work order<select value={jobId} onChange={(e)=>setJobId(e.target.value)}><option value="">Standalone estimate</option>{jobs.map((job)=><option key={job.id} value={job.id}>{job.customer_name} · {job.vehicle_summary}</option>)}</select></label>
     </div>
-    <div className="estimate-lines">{drafts.map((line)=><div className="estimate-line-editor" key={line.line_id}>
+    <div className="estimate-lines">{drafts.map((line)=><div key={line.line_id}><div className="estimate-line-editor">
       <select aria-label="Line type" value={line.kind} onChange={(e)=>edit(line.line_id,{kind:e.target.value as Kind})}>{(["body","mechanical","paint","part","material","fee"] as Kind[]).map((kind)=><option key={kind}>{kind}</option>)}</select>
       <input aria-label="Description" value={line.description} onChange={(e)=>edit(line.line_id,{description:e.target.value})} placeholder="Operation, part, material or fee"/>
       <input aria-label="Part number" value={line.part_number} onChange={(e)=>edit(line.line_id,{part_number:e.target.value})} placeholder="Part #"/>
       <input aria-label="Hours or quantity" type="number" min="0" step="0.1" value={line.quantity} onChange={(e)=>edit(line.line_id,{quantity:Number(e.target.value)})}/>
       {!["body","mechanical","paint"].includes(line.kind)&&<><input aria-label="Shop estimate amount" type="number" min="0" step="0.01" value={line.shop_unit_price||""} onChange={(e)=>edit(line.line_id,{shop_unit_price:Number(e.target.value)})} placeholder="Shop/quote $"/><input aria-label="Estimate or quote reference" value={line.shop_price_reference} onChange={(e)=>edit(line.line_id,{shop_price_reference:e.target.value})} placeholder="Quote/page/source"/></>}
       <button className="icon-button" aria-label="Remove line" onClick={()=>{setDrafts((items)=>items.filter((item)=>item.line_id!==line.line_id));setPriced((items)=>items.filter((item)=>item.line_id!==line.line_id));setTotal(null);}}><Trash2 size={15}/></button>
+    </div>
+      {line.description.trim() && isPartSourceLine(line.kind, line.description) && <PartSources vehicle={vehicle} description={line.description} partNumber={line.part_number} />}
     </div>)}<button className="button-secondary" onClick={()=>setDrafts((items)=>[...items,{line_id:"line-"+Date.now(),description:"",kind:"part",quantity:1,part_number:"",shop_price_reference:"",taxable:true}])}><Plus size={14}/>Add line</button></div>
     {priced.length>0&&<div className="comparison-list"><div className="comparison-heading"><strong>Price comparisons</strong><span>Pricing source: {model||"manual shop estimate"}</span></div>
       {priced.map((line)=><article className="comparison-card" key={line.line_id}><div className="comparison-line-title"><strong>{line.description}</strong><span className="pill">{line.confidence} confidence</span></div>
         <div className="comparison-price">{needsPrice(line)?"Price required":`${line.units} × ${money(line.unit_price)} = ${money(line.units*line.unit_price)}`}{line.part_number?` · Part # ${line.part_number}`:""}</div>
         <div className="comparison-detail">{line.price_source} · {(()=>{ const link=sourceLink(line.source_reference); return link?<a href={link.href} target="_blank" rel="noreferrer">{link.label}</a>:(line.source_reference||"No source"); })()} · {line.source_checked_at?new Date(line.source_checked_at).toLocaleDateString():"No date"}</div>
+        {line.kind === "part" && <PartSources vehicle={vehicle} description={line.description} partNumber={line.part_number || undefined} />}
+        {line.candidates?.filter(candidate => sourceLink(candidate.source_reference)).map(candidate => {
+          const link = sourceLink(candidate.source_reference)!;
+          return <div className="comparison-detail" key={candidate.candidate_id}>
+            <a href={link.href} target="_blank" rel="noopener noreferrer">{candidate.source} · {candidate.description}</a>
+            {candidate.unit_price !== null ? ` · ${money(candidate.unit_price)}` : ""}
+            {!candidate.is_compatible ? " · Fitment unverified" : ""}
+          </div>;
+        })}
         {!!line.candidates?.length&&<label className="candidate-picker">Select candidate<select value={line.selected_candidate_id||""} onChange={(e)=>choose(line.line_id,e.target.value)}><option value="">Choose match</option>{line.candidates.filter((c)=>c.is_compatible).map((c)=><option key={c.candidate_id} value={c.candidate_id}>{c.description} · {c.unit_price!==null?"$"+c.unit_price.toFixed(2):(c.labor_hours||0)+" hrs"} · {c.source} · {c.match_quality}</option>)}</select></label>}
       </article>)}
       <button className="button-primary" disabled={busy} onClick={()=>void addToEstimate()}><CheckCircle2 size={14}/>{estimate?"Add prices to estimate":"Use these prices"}</button>
@@ -226,6 +245,6 @@ export function EstimateBuilder({ estimate }: { estimate?: OpenEstimate } = {}) 
       <div className="estimate-grand-total"><span>Total with tax</span><strong>{money(total.total)}</strong></div>
       {total.needs_review&&<p>At least one line needs a sourced match or estimator review.</p>}</div>}
     {message&&<p className="estimate-message" role="status">{message}</p>}
-    <p className="footer-note">Labor uses the supplied rate card. Enter part, material, and fee amounts from an estimate or supplier quote. eBay results are active listings only and require fitment and price review.</p>
+    <p className="footer-note">Labor uses the supplied rate card. Enter part, material, and fee amounts from an estimate or supplier quote. Marketplace search links open searches for the entered vehicle and part. Car-Part.com opens its recycler search, where you can enter the vehicle and part. Verify fitment, condition, shipping and price before selecting a listing.</p>
   </section>;
 }
